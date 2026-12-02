@@ -25,16 +25,16 @@ const FREQS: [&str; 17] = ["1.9MHz", "3.5MHz", "3.8MHz", "7MHz", "10MHz", "14MHz
 const MODES: [&str; 7] = ["CW", "SSB", "AM", "FM", "FT8", "RTTY", "SSTV"];
 const POWERS: [&str; 7] = ["1W", "5W", "10W", "50W", "100W", "200W", "1kW"];
 // {callsign} が呼出符号に置換されます。既存コードのURLがある場合は setting.json の api_url で上書きしてください。
-const NCOL: usize = 20;   // 0〜18は従来の項目、19は「カラー」
+const NCOL: usize = 22;   // 0〜18は従来の項目、19は「マーク」、20は「地域情報」、21は「オペレーター」
 /// 一覧・PDFの項目名（番号＝項目番号。0〜14は従来どおり、15〜18が新しい項目）
 const COL_HEADS: [&str; NCOL] = ["日付", "開始時刻", "終了時刻", "コールサイン", "RST(S)", "RST(R)", "周波数", "モード", "出力",
-                                 "名前", "QTH", "常置場所", "市郡区ナンバー", "一括表示", "メモ", "GL", "検索GL", "距離", "方角", "カラー"];
+                                 "名前", "QTH", "常置場所", "市郡区/都府県支庁ナンバー", "一括表示", "メモ", "GL", "検索GL", "距離", "方角", "マーク", "地域情報", "オペレーター"];
 /// 既定の表示順（左から）
-const DEF_ORDER: [usize; NCOL] = [19, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 14];
+const DEF_ORDER: [usize; NCOL] = [19, 0, 1, 2, 3, 21, 4, 5, 6, 7, 8, 9, 10, 11, 12, 20, 13, 15, 16, 17, 18, 14];
 /// 既定の列幅[px]（メモは、半角70文字分）
-const DEF_WIDTHS: [f32; NCOL] = [130.0, 70.0, 70.0, 130.0, 60.0, 60.0, 84.0, 62.0, 68.0, 124.0, 170.0, 170.0, 110.0, 170.0, 840.0, 90.0, 90.0, 110.0, 130.0, 28.0];
+const DEF_WIDTHS: [f32; NCOL] = [130.0, 70.0, 70.0, 130.0, 60.0, 60.0, 84.0, 62.0, 68.0, 124.0, 170.0, 170.0, 250.0, 170.0, 840.0, 90.0, 90.0, 110.0, 130.0, 70.0, 170.0, 150.0];
 /// 等幅フォントで表示する項目（日付・時刻・コールサイン・RST・周波数・モード・出力・市郡区ナンバー・一括表示・GL・検索GL・距離）
-fn is_mono_col(c: usize) -> bool { matches!(c, 0..=8 | 12 | 13 | 15 | 16 | 17) }
+fn is_mono_col(c: usize) -> bool { matches!(c, 0..=8 | 12 | 13 | 15 | 16 | 17 | 21) }
 const PREFS: [&str; 47] = ["北海道", "青森県", "岩手県", "秋田県", "山形県", "宮城県", "福島県", "新潟県", "長野県", "東京都", "神奈川県", "千葉県",
     "埼玉県", "茨城県", "栃木県", "群馬県", "山梨県", "静岡県", "岐阜県", "愛知県", "三重県", "京都府", "滋賀県", "奈良県", "大阪府", "和歌山県",
     "兵庫県", "富山県", "福井県", "石川県", "岡山県", "島根県", "山口県", "鳥取県", "広島県", "香川県", "徳島県", "愛媛県", "高知県", "福岡県",
@@ -57,14 +57,16 @@ struct Record {
     #[serde(rename = "出力", default)] power: String,
     #[serde(rename = "名前", default)] name: String,
     #[serde(rename = "QTH", default)] qth: String,
+    #[serde(rename = "オペレーター", default)] operator: String,
     #[serde(rename = "メモ", default)] memo: String,
     #[serde(rename = "常置場所", default)] loc: String,
-    #[serde(rename = "市郡区ナンバー", default)] num: String,
+    #[serde(rename = "市郡区/都府県支庁ナンバー", alias = "市郡区ナンバー", default)] num: String,   // 「市郡区ナンバー / 都府県支庁ナンバー」
     #[serde(rename = "一括表示", default)] spec: String,
     #[serde(rename = "GL", default)] gl: String,
     #[serde(rename = "検索GL", default)] ngl: String,
     #[serde(rename = "距離", default)] dist: String,
     #[serde(rename = "方角", default)] bear: String,
+    #[serde(rename = "地域情報", default)] region: String,
     #[serde(rename = "色", default, skip_serializing_if = "String::is_empty")] color: String,   // red / yellow / green（なしは空）
 }
 
@@ -74,10 +76,10 @@ impl From<Entry> for Record {
             date: e.date.to_string(), start: e.t_start.to_string(), end: e.t_end.to_string(),
             call: e.call.to_string(), rst_s: e.rst_s.to_string(), rst_r: e.rst_r.to_string(),
             freq: e.freq.to_string(), mode: e.mode.to_string(), power: e.power.to_string(),
-            name: e.name.to_string(), qth: e.qth.to_string(), memo: e.memo.to_string(),
+            name: e.name.to_string(), qth: e.qth.to_string(), operator: e.operator.to_string(), memo: e.memo.to_string(),
             loc: e.loc.to_string(), num: e.num.to_string(), spec: e.spec.to_string(),
             gl: e.gl.to_string(), ngl: e.ngl.to_string(), dist: e.dist.to_string(), bear: e.bear.to_string(),
-            color: e.color.to_string(),
+            color: e.color.to_string(), region: e.region.to_string(),
         }
     }
 }
@@ -88,10 +90,10 @@ impl From<&Record> for Entry {
             date: r.date.as_str().into(), t_start: r.start.as_str().into(), t_end: r.end.as_str().into(),
             call: r.call.as_str().into(), rst_s: r.rst_s.as_str().into(), rst_r: r.rst_r.as_str().into(),
             freq: r.freq.as_str().into(), mode: r.mode.as_str().into(), power: r.power.as_str().into(),
-            name: r.name.as_str().into(), qth: r.qth.as_str().into(), memo: r.memo.as_str().into(),
+            name: r.name.as_str().into(), qth: r.qth.as_str().into(), operator: r.operator.as_str().into(), memo: r.memo.as_str().into(),
             loc: r.loc.as_str().into(), num: r.num.as_str().into(), spec: r.spec.as_str().into(),
             gl: r.gl.as_str().into(), ngl: r.ngl.as_str().into(), dist: r.dist.as_str().into(), bear: r.bear.as_str().into(),
-            color: r.color.as_str().into(),
+            color: r.color.as_str().into(), region: r.region.as_str().into(),
         }
     }
 }
@@ -117,11 +119,12 @@ struct Config {
     #[serde(default)] col_order: Vec<usize>,  // 一覧・履歴・PDFの表示順（左から）
     #[serde(default = "default_api")] api_url: String,
     #[serde(default)] last: Vec<String>, // 前回の入力：周波数・モード・出力・RST(S)・RST(R)
+    #[serde(default)] region_file: String, // 地域情報ファイル（JSON）のパス。空なら使わない
 }
 fn yes() -> bool { true }
 fn default_api() -> String { DEFAULT_API.to_string() }
 impl Default for Config {
-    fn default() -> Self { Config { last_file: None, use_api: true, sort_asc: true, cols: vec![], cols_ver: 0, dark: false, show_clock: true, show_seconds: true, show_popup: true, margins: vec![], font_regular: None, font_bold: None, font_mono: None, my_call: String::new(), col_show: vec![], my_gl: String::new(), col_order: vec![], api_url: default_api(), last: vec![] } }
+    fn default() -> Self { Config { last_file: None, use_api: true, sort_asc: true, cols: vec![], cols_ver: 0, dark: false, show_clock: true, show_seconds: true, show_popup: true, margins: vec![], font_regular: None, font_bold: None, font_mono: None, my_call: String::new(), col_show: vec![], my_gl: String::new(), col_order: vec![], api_url: default_api(), last: vec![], region_file: String::new() } }
 }
 
 fn exe_dir() -> PathBuf {
@@ -151,6 +154,9 @@ struct App {
     hist_asc: bool,
     list_asc: bool,
     query: String,
+    call_filter: bool,      // 「このコールだけ」：入力中のコールサインで、リストを絞り込む（入）
+    call_applied: bool,     // いま、コールサインで絞り込んでいる
+    saved_query: String,    // 絞り込む前の検索欄の文字（絞り込みを外すと戻す）
     doc: Option<Doc>,       // PDF出力画面のデータ
     fonts: Option<Arc<Fonts>>, // PDFに使うフォント（読み込み済み）
     msel: Rc<VecModel<bool>>,  // リストの選択行（行の順。画面と共有）
@@ -192,11 +198,11 @@ fn log_row(i: usize, r: &Record) -> LogRow {
         id: i as i32, date: r.date.as_str().into(), t_start: r.start.as_str().into(), t_end: r.end.as_str().into(),
         call: r.call.as_str().into(), rst_s: r.rst_s.as_str().into(), rst_r: r.rst_r.as_str().into(),
         freq: r.freq.as_str().into(), mode: r.mode.as_str().into(), power: r.power.as_str().into(),
-        name: r.name.as_str().into(), qth: r.qth.as_str().into(), memo: r.memo.replace('\n', " ").into(),
+        name: r.name.as_str().into(), qth: r.qth.as_str().into(), operator: r.operator.as_str().into(), memo: r.memo.replace('\n', " ").into(),
         memo_full: r.memo.as_str().into(),
         loc: r.loc.as_str().into(), num: r.num.as_str().into(), spec: r.spec.as_str().into(),
         gl: r.gl.as_str().into(), ngl: r.ngl.as_str().into(), dist: r.dist.as_str().into(), bear: r.bear.as_str().into(),
-        color: r.color.as_str().into(),
+        color: r.color.as_str().into(), region: r.region.as_str().into(),
     }
 }
 
@@ -249,7 +255,7 @@ fn color_on(text: &str, name: &str) -> bool {
 
 fn hit(r: &Record, q: &str) -> bool {
     let hay = [&r.date, &r.start, &r.end, &r.call, &r.rst_s, &r.rst_r, &r.freq, &r.mode, &r.power,
-               &r.name, &r.qth, &r.memo, &r.loc, &r.num, &r.spec, &r.gl, &r.ngl, &r.dist, &r.bear]
+               &r.name, &r.qth, &r.operator, &r.memo, &r.loc, &r.num, &r.region, &r.spec, &r.gl, &r.ngl, &r.dist, &r.bear]
         .iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" ").to_uppercase();
     let dd = digits(&r.date);
     for tok in q.split_whitespace() {
@@ -310,6 +316,34 @@ fn refresh_hist(ui: &MainWindow, s: &App) {
     ui.global::<Backend>().set_history(to_model(rows));
 }
 
+/// 「このコールだけ」：入力中のコールサインで、リストを絞り込む（編集中は絞り込まない）
+fn call_filter_apply(ui: &MainWindow, s: &mut App, call: &str) {
+    if !s.call_filter || s.editing.is_some() { return; }
+    let b = base(call);
+    if b.is_empty() { return; }
+    if !s.call_applied { s.saved_query = s.query.clone(); s.call_applied = true; }
+    s.query = b;
+    ui.global::<Backend>().set_query(s.query.as_str().into());
+    refresh_list(ui, s);
+}
+
+/// 絞り込みを外し、検索欄を元の文字に戻す
+fn call_filter_release(ui: &MainWindow, s: &mut App) {
+    if !s.call_applied { return; }
+    s.call_applied = false;
+    s.query = std::mem::take(&mut s.saved_query);
+    ui.global::<Backend>().set_query(s.query.as_str().into());
+    refresh_list(ui, s);
+}
+
+/// 入力欄を空にする。日付は、残す（keep_date）か、今日の日付を入れる
+fn reset_form(ui: &MainWindow, keep_date: bool) {
+    let f = ui.global::<Form>();
+    let d = f.get_date();
+    f.invoke_clear();
+    f.set_date(if keep_date && !d.is_empty() { d } else { ui.global::<Backend>().invoke_now(0) });
+}
+
 fn status(ui: &MainWindow, msg: &str) { ui.global::<Backend>().set_status(msg.into()); }
 
 /// 入力中の内容があるか（自動入力される日付・時刻・周波数・モード・出力は除く。RSTは、自動で入る開始値のままなら除く）
@@ -317,7 +351,7 @@ fn has_input(ui: &MainWindow, last: &[String; 5]) -> bool {
     let f = ui.global::<Form>();
     let (rs, rr) = (f.get_rst_s(), f.get_rst_r());
     let rst_typed = (!rs.is_empty() && rs.as_str() != rst_start(&last[3])) || (!rr.is_empty() && rr.as_str() != rst_start(&last[4]));
-    rst_typed || [f.get_call(), f.get_name(), f.get_qth(), f.get_memo(), f.get_gl()].iter().any(|v| !v.is_empty())
+    rst_typed || [f.get_call(), f.get_name(), f.get_qth(), f.get_operator(), f.get_memo(), f.get_gl()].iter().any(|v| !v.is_empty())
 }
 
 /// 印刷の余白[mm]（上・下・左・右）。未設定なら10mm
@@ -325,12 +359,12 @@ fn margins_of(cfg: &Config) -> [i32; 4] {
     if cfg.margins.len() == 4 { [cfg.margins[0], cfg.margins[1], cfg.margins[2], cfg.margins[3]] } else { [10; 4] }
 }
 
-/// リスト・履歴の表示項目（20個）。未設定なら全部表示。19個（カラーが無い形式）は、カラーを表示にして移行
+/// リスト・履歴の表示項目（21個）。未設定なら全部表示。20個（地域情報が無い形式）・19個（カラーも無い形式）は、足りない項目を表示にして移行
 /// 旧形式（15個）は、新しい4項目（GL・検索GL・距離・方角）を表示にして移行。
 /// さらに古い形式（12個：メモが最後）は、QTHの後ろに常置場所・市郡区ナンバー・一括表示（表示）を挿入して移行
 fn col_flags(cfg: &Config) -> Vec<bool> {
     let mut v = match cfg.col_show.len() {
-        20 | 19 => cfg.col_show.clone(),
+        22 | 21 | 20 | 19 => cfg.col_show.clone(),
         15 => { let mut v = cfg.col_show.clone(); v.extend([true; 4]); v }
         12 => {
             let mut v = cfg.col_show[..11].to_vec();
@@ -341,7 +375,7 @@ fn col_flags(cfg: &Config) -> Vec<bool> {
         }
         _ => return vec![true; NCOL],
     };
-    if v.len() == NCOL - 1 { v.push(true); }   // カラー
+    while v.len() < NCOL { v.push(true); }   // マーク・地域情報・オペレーター
     v
 }
 
@@ -349,7 +383,15 @@ fn col_flags(cfg: &Config) -> Vec<bool> {
 fn col_order(cfg: &Config) -> Vec<usize> {
     let mut o = cfg.col_order.clone();
     // カラーが無い形式（19個）は、カラーを左端に足して移行する
-    if o.len() == NCOL - 1 && o.iter().all(|&c| c < NCOL - 1) { o.insert(0, NCOL - 1); }
+    if o.len() == 19 && o.iter().all(|&c| c < 19) { o.insert(0, 19); }
+    // 地域情報が無い形式（20個）は、市郡区/都府県支庁ナンバーの右に足して移行する
+    if o.len() == 20 && o.iter().all(|&c| c < 20) {
+        match o.iter().position(|&c| c == 12) { Some(p) => o.insert(p + 1, 20), None => o.push(20) }
+    }
+    // オペレーターが無い形式（21個）は、コールサインの右に足して移行する
+    if o.len() == 21 && o.iter().all(|&c| c < 21) {
+        match o.iter().position(|&c| c == 3) { Some(p) => o.insert(p + 1, 21), None => o.push(21) }
+    }
     if is_perm(&o) { o } else { DEF_ORDER.to_vec() }
 }
 
@@ -367,7 +409,7 @@ fn is_perm(o: &[usize]) -> bool {
 fn col_widths(cfg: &Config) -> Vec<f32> {
     let mut w = DEF_WIDTHS.to_vec();
     let c = &cfg.cols;
-    if c.len() == 11 || c.len() == 14 || c.len() == NCOL - 1 || c.len() == NCOL {
+    if c.len() == 11 || c.len() == 14 || c.len() == 19 || c.len() == 20 || c.len() == NCOL - 1 || c.len() == NCOL {
         for (i, x) in c.iter().enumerate() { w[i] = x.max(30.0); }
     }
     w
@@ -394,13 +436,13 @@ fn open_file(ui: &MainWindow, s: &mut App, path: PathBuf) -> Result<(), String> 
     s.hist_call.clear();
     s.editing = None;
     s.orig = None;
+    s.call_applied = false;
     let bk = ui.global::<Backend>();
     bk.set_query("".into());
-    bk.set_file_name(path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default().into());
+    bk.set_file_name(path.to_string_lossy().to_string().into());
     s.file = Some(path);
     bk.set_message("".into());
     bk.set_editing(false);
-    bk.set_screen(1);
     status(ui, "");
     refresh_list(ui, s);
     refresh_hist(ui, s);
@@ -967,10 +1009,86 @@ fn geocode_gl(q: &str) -> Result<String, String> {
     }
 }
 
-/// 総務省APIと、JARL・国土地理院から取得した結果
-struct Found { loc: String, num: String, spec: String, gl: String, warn: Option<String> }
+// ---------------------------------------------------------------- 地域情報ファイル（設定で選ぶ JSON）
+/// 地域情報ファイルの1件分（キーは常置場所の市区町村。例「新潟県長岡市」「山形県西置賜郡小国町」）
+#[derive(Clone, Default)]
+struct RegionInfo { num: String, pref: String, gl: String, url: String }
+#[derive(Default)]
+struct RegionDb { entries: Vec<(String, RegionInfo)> }   // キーの長い順
 
-fn fetch(tpl: &str, call: &str, paren: bool) -> Result<Found, String> {
+impl RegionDb {
+    /// 常置場所（番地まで含んでよい）に、いちばん長く前方一致する地域
+    fn find(&self, loc: &str) -> Option<&RegionInfo> {
+        let n = nstr(loc);
+        self.entries.iter().find(|(k, _)| n.starts_with(k.as_str())).map(|(_, e)| e)
+    }
+}
+
+fn jstr(v: &serde_json::Value, name: &str) -> String {
+    match v.get(name) {
+        Some(serde_json::Value::String(t)) => t.trim().to_string(),
+        Some(serde_json::Value::Number(x)) => x.to_string(),
+        _ => String::new(),
+    }
+}
+
+/// 地域情報ファイル（JSON）を読む。形式：
+///   {"新潟県長岡市": {"市郡区番号": "0802", "都府県支庁番号": "08", "グリッドロケーター": "PM97ke", "地域情報": "https://..."}, ...}
+fn load_region_db(path: &str) -> Result<RegionDb, String> {
+    let bytes = fs::read(path).map_err(|e| format!("地域情報ファイル: 読み込みエラー: {e}"))?;
+    let v: serde_json::Value = serde_json::from_str(&decode_text(&bytes)).map_err(|e| format!("地域情報ファイル: 解析エラー: {e}"))?;
+    let serde_json::Value::Object(m) = &v else { return Err("地域情報ファイル: JSONの形式が正しくありません".into()) };
+    let mut db = RegionDb::default();
+    for (k, x) in m {
+        let num = jstr(x, "市郡区番号");
+        if num.is_empty() { continue; }
+        let g = gl_norm(&jstr(x, "グリッドロケーター"));
+        db.entries.push((nstr(k), RegionInfo {
+            num, pref: jstr(x, "都府県支庁番号"), gl: if gl_valid(&g) { g } else { String::new() }, url: jstr(x, "地域情報"),
+        }));
+    }
+    if db.entries.is_empty() { return Err("地域情報ファイル: 地域を1件も読み取れませんでした".into()); }
+    db.entries.sort_by(|a, b| b.0.chars().count().cmp(&a.0.chars().count()));
+    Ok(db)
+}
+
+static REGION_DB: Mutex<Option<(String, Option<std::time::SystemTime>, Arc<RegionDb>)>> = Mutex::new(None);
+
+/// 地域情報ファイルを読み込む（同じファイルで更新日時が変わっていなければ、読み込み済みのものを使う）
+fn region_db(path: &str) -> Result<Arc<RegionDb>, String> {
+    let mtime = fs::metadata(path).and_then(|m| m.modified()).ok();
+    let mut g = REGION_DB.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((p, t, d)) = g.as_ref() {
+        if p == path && *t == mtime { return Ok(d.clone()); }
+    }
+    let d = Arc::new(load_region_db(path)?);
+    *g = Some((path.to_string(), mtime, d.clone()));
+    Ok(d)
+}
+
+fn file_name_of(p: &str) -> String {
+    Path::new(p).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+}
+
+/// 既定のブラウザーで URL を開く（http / https のみ）
+fn open_url(url: &str) -> Result<(), String> {
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err(format!("URLが正しくありません（http:// または https:// で始めてください）: {url}"));
+    }
+    #[cfg(windows)]
+    let r = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
+    #[cfg(target_os = "macos")]
+    let r = std::process::Command::new("open").arg(url).spawn();
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    let r = std::process::Command::new("xdg-open").arg(url).spawn();
+    r.map(|mut c| { std::thread::spawn(move || { let _ = c.wait(); }); })
+        .map_err(|e| format!("ブラウザーを開けません: {e}"))
+}
+
+/// 総務省APIと、JARL・地域情報ファイル（無ければ国土地理院）から取得した結果
+struct Found { loc: String, num: String, region: String, spec: String, gl: String, warn: Option<String> }
+
+fn fetch(tpl: &str, call: &str, paren: bool, region_path: &str) -> Result<Found, String> {
     let mut url = tpl.replace("{callsign}", &base(call));
     if !url.contains("SC=") { url.push_str("&SC=1"); } // スタートカウント必須（保存済みの旧URLにも対応）
     let body = ureq::get(&url)
@@ -1001,53 +1119,78 @@ fn fetch(tpl: &str, call: &str, paren: bool) -> Result<Found, String> {
     let (locs, specs) = (dedup(locs), dedup(specs));
     if locs.is_empty() && specs.is_empty() {
         let nf = "Not found".to_string();
-        return Ok(Found { loc: nf.clone(), num: nf.clone(), spec: nf, gl: String::new(), warn: None });
+        return Ok(Found { loc: nf.clone(), num: nf.clone(), region: nf.clone(), spec: nf, gl: String::new(), warn: None });
     }
-    // 市郡区ナンバー：JARLのリストをネットから読み込んで調べる
+    // 市郡区ナンバー・都府県支庁ナンバー・地域情報・検索GL：地域情報ファイルから。ファイルに無い地域は、JARLのリスト（ネットから）で調べる
     let mut warns: Vec<String> = vec![];
-    let db = jcc_db();
-    let mut nums: Vec<String> = vec![];
-    let mut munis: Vec<String> = vec![];
-    match &db {
-        Ok(d) => for l in &locs {
-            match resolve(d, l) {
-                Some((n, m)) => { nums.push(n); munis.push(m); }
+    if region_path.is_empty() { warns.push("地域情報ファイルが未設定です（設定メニューで選んで「保存」してください）".to_string()); }
+    let rdb = if region_path.is_empty() { None } else {
+        match region_db(region_path) { Ok(d) => Some(d), Err(e) => { warns.push(e); None } }
+    };
+    let mut jdb: Option<Result<Arc<JccDb>, String>> = None;   // JARLのリストは、必要になったときだけ読む
+    let (mut nums, mut prefs, mut urls, mut gls, mut munis): (Vec<String>, Vec<String>, Vec<String>, Vec<String>, Vec<String>) =
+        (vec![], vec![], vec![], vec![], vec![]);
+    let mut miss: Vec<String> = vec![];
+    for l in &locs {
+        if let Some(e) = rdb.as_ref().and_then(|d| d.find(l)) {
+            nums.push(e.num.clone());
+            if !e.pref.is_empty() { prefs.push(e.pref.clone()); }
+            if !e.url.is_empty() { urls.push(e.url.clone()); }
+            if !e.gl.is_empty() { gls.push(e.gl.clone()); }
+            continue;
+        }
+        if rdb.is_some() { miss.push(l.clone()); }
+        match jdb.get_or_insert_with(jcc_db).as_ref() {
+            Ok(d) => match resolve(d, l) {
+                Some((n, m)) => { if n.len() >= 2 { prefs.push(n[..2].to_string()); } nums.push(n); munis.push(m); }
                 None => nums.push("Not found".into()),
-            }
-        },
-        Err(e) => { nums.push("取得エラー".into()); warns.push(e.clone()); }
-    }
-    let nums = dedup(nums);
-    // 相手局のGL：市区町村の位置を、国土地理院の住所検索でネットから調べる
-    let mut gl = String::new();
-    let q = munis.first().cloned().or_else(|| locs.first().cloned()).unwrap_or_default();
-    if !q.is_empty() {
-        match geocode_gl(&q) {
-            Ok(g) => gl = if paren { format!("({g})") } else { g },
-            Err(e) => warns.push(format!("GL取得エラー: {e}")),
+            },
+            Err(e) => { nums.push("取得エラー".into()); warns.push(e.clone()); }
         }
     }
-    let wrap = |s: String| if paren { format!("({s})") } else { s };
-    Ok(Found { loc: wrap(locs.join(",")), num: wrap(nums.join(",")), spec: specs.join(","), gl,
+    if !miss.is_empty() { warns.push(format!("地域情報ファイルに見つかりません: {}", miss.join(" / "))); }
+    let nums = dedup(nums);
+    // 市郡区ナンバー / 都府県支庁ナンバー
+    let num_show = if prefs.is_empty() { nums.join(",") } else { format!("{} / {}", nums.join(","), dedup(prefs).join(",")) };
+    // 地域情報（URL）：ファイルを使っているときだけ。見つからなければ Not found
+    let region = if rdb.is_none() { String::new() } else {
+        let t = dedup(urls).join(" ");
+        if t.is_empty() { "Not found".to_string() } else { t }
+    };
+    // 相手局のGL：地域情報ファイルから。無いときは、市区町村の位置を国土地理院の住所検索で調べる
+    let mut gl = String::new();
+    if let Some(g) = gls.first() {
+        gl = if paren { format!("({g})") } else { g.clone() };
+    } else {
+        let q = munis.first().cloned().or_else(|| locs.first().cloned()).unwrap_or_default();
+        if !q.is_empty() {
+            match geocode_gl(&q) {
+                Ok(g) => gl = if paren { format!("({g})") } else { g },
+                Err(e) => warns.push(format!("GL取得エラー: {e}")),
+            }
+        }
+    }
+    let wrap = |s: String| if paren && !s.is_empty() { format!("({s})") } else { s };
+    Ok(Found { loc: wrap(locs.join(",")), num: wrap(num_show), region: wrap(region), spec: specs.join(","), gl,
                warn: if warns.is_empty() { None } else { Some(warns.join(" / ")) } })
 }
 
-fn start_lookup(ui: &MainWindow, tpl: String, call: String) {
+fn start_lookup(ui: &MainWindow, tpl: String, call: String, region_path: String) {
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        let res = fetch(&tpl, &call, call.contains('/'));
+        let res = fetch(&tpl, &call, call.contains('/'), &region_path);
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(ui) = weak.upgrade() {
                 let f = ui.global::<Form>();
                 if f.get_call().as_str() != call { return; } // 入力が変わっていたら捨てる
                 match res {
                     Ok(r) => {
-                        f.invoke_set_info(r.loc.into(), r.num.into(), r.spec.into(), r.gl.into());
+                        f.invoke_set_info(r.loc.into(), r.num.into(), r.spec.into(), r.gl.into(), r.region.into());
                         refresh_dist(&ui);
                         if let Some(w) = r.warn { status(&ui, &w); }
                     }
                     Err(e) => {
-                        f.invoke_set_info("取得エラー".into(), "".into(), "".into(), "".into());
+                        f.invoke_set_info("取得エラー".into(), "".into(), "".into(), "".into(), "".into());
                         refresh_dist(&ui);
                         status(&ui, &e);
                     }
@@ -1069,7 +1212,7 @@ fn build_job(s: &App) -> Result<PrintJob, String> {
     if idx.is_empty() { return Err("PDFにするデータがありません".into()); }
     let flags = col_flags(&s.cfg);
     let heads = COL_HEADS;
-    let cols: Vec<usize> = col_order(&s.cfg).into_iter().filter(|&c| flags[c] && c != NCOL - 1).collect(); // 設定した表示順（左から）。カラーはPDFに出さない
+    let cols: Vec<usize> = col_order(&s.cfg).into_iter().filter(|&c| flags[c] && c != 19).collect(); // 設定した表示順（左から）。カラーはPDFに出さない
     if cols.is_empty() { return Err("表示する項目がありません。設定で表示項目を選んでください".into()); }
     let cell = |r: &Record, c: usize| -> String {
         match c {
@@ -1077,7 +1220,7 @@ fn build_job(s: &App) -> Result<PrintJob, String> {
             4 => r.rst_s.clone(), 5 => r.rst_r.clone(), 6 => r.freq.clone(), 7 => r.mode.clone(),
             8 => r.power.clone(), 9 => r.name.clone(), 10 => r.qth.clone(), 11 => r.loc.clone(),
             12 => r.num.clone(), 13 => r.spec.clone(), 14 => r.memo.clone(),
-            15 => r.gl.clone(), 16 => r.ngl.clone(), 17 => r.dist.clone(), _ => r.bear.clone(),
+            15 => r.gl.clone(), 16 => r.ngl.clone(), 17 => r.dist.clone(), 20 => r.region.clone(), 21 => r.operator.clone(), _ => r.bear.clone(),
         }
     };
     let hv: Vec<String> = cols.iter().map(|&c| heads[c].to_string()).collect();
@@ -1716,6 +1859,7 @@ fn build_adi(recs: &[Record], cfg: &Config) -> String {
         if let Some(w) = power_to_w(&r.power) { adi_field(&mut o, "TX_PWR", &fmt_num(w)); }
         adi_field(&mut o, "NAME", &r.name);
         adi_field(&mut o, "QTH", &r.qth);
+        adi_field(&mut o, "OPERATOR", &r.operator);
         if gl_valid(&r.gl) { adi_field(&mut o, "GRIDSQUARE", &r.gl.to_uppercase()); }
         adi_field(&mut o, "COMMENT", &r.memo);
         adi_field(&mut o, "STATION_CALLSIGN", &my_call);
@@ -1725,6 +1869,7 @@ fn build_adi(recs: &[Record], cfg: &Config) -> String {
         adi_field(&mut o, "APP_GOATLOGBOOK_NUM", &r.num);
         adi_field(&mut o, "APP_GOATLOGBOOK_SPEC", &r.spec);
         adi_field(&mut o, "APP_GOATLOGBOOK_NGL", &r.ngl);
+        adi_field(&mut o, "APP_GOATLOGBOOK_REGION", &r.region);
         adi_field(&mut o, "APP_GOATLOGBOOK_COLOR", &r.color);
         o.push_str("<EOR>\r\n");
     }
@@ -1825,10 +1970,12 @@ fn adi_to_record(m: &HashMap<String, String>, cfg: &Config) -> Option<Record> {
         freq, mode, power,
         name: gv_first(m, &["NAME_INTL", "NAME"]),
         qth: gv_first(m, &["QTH_INTL", "QTH"]),
+        operator: gv(m, "OPERATOR").to_string(),
         memo: gv_first(m, &["COMMENT_INTL", "COMMENT", "NOTES_INTL", "NOTES"]).replace("\r\n", "\n"),
         loc: gv(m, "APP_GOATLOGBOOK_LOC").to_string(),
         num: gv(m, "APP_GOATLOGBOOK_NUM").to_string(),
         spec: gv(m, "APP_GOATLOGBOOK_SPEC").to_string(),
+        region: gv(m, "APP_GOATLOGBOOK_REGION").to_string(),
         gl, ngl, dist, bear,
         color: { let c = gv(m, "APP_GOATLOGBOOK_COLOR").to_lowercase(); if matches!(c.as_str(), "red" | "yellow" | "green") { c } else { String::new() } },
     })
@@ -1859,11 +2006,9 @@ fn import_adi(ui: &MainWindow, s: &mut App, path: &Path) -> Result<String, Strin
     if s.file.is_none() {
         // ログファイルを開いていないときは、記録を一覧に出すだけ（保存はしない）
         let bk = ui.global::<Backend>();
-        let nm = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-        bk.set_file_name(format!("（未保存）{nm}").into());
+        bk.set_file_name(format!("（未保存）{}", path.to_string_lossy()).into());
         bk.set_message("".into());
         bk.set_editing(false);
-        bk.set_screen(1);
     }
     refresh_list(ui, s);
     refresh_hist(ui, s);
@@ -1915,13 +2060,21 @@ fn main() -> Result<(), slint::PlatformError> {
         cfg.cols_ver = 4;
         cfg.save();
     }
+    // 「市郡区/都府県支庁ナンバー」は見出しが長いので、保存済みの幅を既定に戻す（1回だけ）
+    // 「マーク」も、見出しが入る幅に戻す
+    if cfg.cols_ver < 6 {
+        if cfg.cols.len() > 12 && cfg.cols_ver < 5 { cfg.cols[12] = DEF_WIDTHS[12]; }
+        if cfg.cols.len() > 19 { cfg.cols[19] = DEF_WIDTHS[19]; }
+        cfg.cols_ver = 6;
+        cfg.save();
+    }
     let colw = Rc::new(VecModel::from(col_widths(&cfg)));
     let asc = cfg.sort_asc;
     let mut last: [String; 5] = Default::default();
     for (i, v) in cfg.last.iter().take(5).enumerate() { last[i] = v.clone(); }
     let app: Shared = Rc::new(RefCell::new(App {
         cfg, file: None, recs: vec![], colw: colw.clone(), last, editing: None, orig: None,
-        hist_call: String::new(), hist_asc: asc, list_asc: asc, query: String::new(), doc: None, fonts: None,
+        hist_call: String::new(), hist_asc: asc, list_asc: asc, query: String::new(), call_filter: true, call_applied: false, saved_query: String::new(), doc: None, fonts: None,
         msel: Rc::new(VecModel::default()), list_ids: RefCell::new(vec![]), anchor: Cell::new(0),
     }));
 
@@ -1971,29 +2124,12 @@ fn main() -> Result<(), slint::PlatformError> {
           }
       }); }
 
-    // 画面遷移
-    { let (w, a) = (ui.as_weak(), app.clone());
+    // F11：入力欄（日付）へ ／ F12：リストへ（入力・リスト・編集は、1つの画面に同居している）
+    { let w = ui.as_weak();
       bk.on_goto(move |n| {
-          let ui = w.unwrap(); let mut s = a.borrow_mut(); let bk = ui.global::<Backend>();
-          if s.editing.is_some() {
-              status(&ui, "編集中は他のモードに移れません。「保存して終了」「元に戻す」「保存せず終了」「削除」のいずれかで終了してください");
-              return;
-          }
-          if n == 1 {
-              if has_input(&ui, &s.last) {
-                  status(&ui, "入力中の内容があります。「保存して次入力」するか「クリア」してください");
-                  return;
-              }
-              ui.global::<Form>().invoke_clear();
-              s.hist_call.clear();
-              refresh_hist(&ui, &s);
-              s.query.clear();
-              bk.set_query("".into());
-              refresh_list(&ui, &s);
-          }
-          bk.set_screen(n);
+          let ui = w.unwrap(); let bk = ui.global::<Backend>();
+          if n == 1 { bk.set_list_tick(bk.get_list_tick() + 1); } else { bump_focus(&ui); }
           status(&ui, "");
-          bump_focus(&ui);
       }); }
 
     // 設定メニュー：開くとき、現在の設定を編集用の値にコピーする
@@ -2007,6 +2143,8 @@ fn main() -> Result<(), slint::PlatformError> {
           bk.set_d_popup(s.cfg.show_popup);
           bk.set_d_call(s.cfg.my_call.as_str().into());
           bk.set_d_gl(s.cfg.my_gl.as_str().into());
+          bk.set_d_region(s.cfg.region_file.as_str().into());
+          bk.set_d_region_name(file_name_of(&s.cfg.region_file).into());
           bk.set_d_col_show(ModelRc::new(VecModel::from(col_flags(&s.cfg))));
           let order: Vec<i32> = col_order(&s.cfg).into_iter().map(|c| c as i32).collect();
           bk.set_d_col_order(ModelRc::new(VecModel::from(order)));
@@ -2049,6 +2187,7 @@ fn main() -> Result<(), slint::PlatformError> {
           } else {
               msg = "自局のGLの形式が正しくないので、GLは保存しませんでした（例: PM97 または PM97kk）".into();
           }
+          s.cfg.region_file = bk.get_d_region().to_string();   // 地域情報ファイル
           let f: Vec<bool> = bk.get_d_col_show().iter().collect();
           let o: Vec<usize> = bk.get_d_col_order().iter().map(|c| c.max(0) as usize).collect();
           if f.len() == NCOL && is_perm(&o) {
@@ -2139,9 +2278,10 @@ fn main() -> Result<(), slint::PlatformError> {
     { let (w, a) = (ui.as_weak(), app.clone());
       bk.on_clear_form(move || {
           let ui = w.unwrap(); let mut s = a.borrow_mut();
-          ui.global::<Form>().invoke_clear();
+          reset_form(&ui, true);   // 日付だけは、そのまま残す
           s.hist_call.clear();
           refresh_hist(&ui, &s);
+          call_filter_release(&ui, &mut s);
           status(&ui, "");
           bump_focus(&ui);
       }); }
@@ -2151,7 +2291,7 @@ fn main() -> Result<(), slint::PlatformError> {
       bk.on_cols_changed(move || {
           let mut s = a.borrow_mut();
           s.cfg.cols = s.colw.iter().collect();
-          s.cfg.cols_ver = 4;
+          s.cfg.cols_ver = 6;
           s.cfg.save();
       }); }
 
@@ -2192,8 +2332,7 @@ fn main() -> Result<(), slint::PlatformError> {
                           Ok(()) => {
                               s.cfg.last_file = Some(p.to_string_lossy().to_string());
                               s.cfg.save();
-                              let fname = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                              ui.global::<Backend>().set_file_name(fname.into());
+                              ui.global::<Backend>().set_file_name(p.to_string_lossy().to_string().into());
                               status(&ui, "");
                           }
                           Err(e) => { s.file = old; status(&ui, &e); }
@@ -2202,13 +2341,12 @@ fn main() -> Result<(), slint::PlatformError> {
               }
               (0, 3) => {
                   let mut s = a.borrow_mut();
-                  s.file = None; s.recs.clear(); s.editing = None; s.orig = None; s.hist_call.clear();
+                  s.file = None; s.recs.clear(); s.editing = None; s.orig = None; s.hist_call.clear(); s.call_applied = false;
                   s.cfg.last_file = None; s.cfg.save();
                   let bk = ui.global::<Backend>();
                   bk.set_file_name("".into());
                   bk.set_message("「ファイル」メニューから、ファイルを開くか新規作成してください".into());
                   bk.set_editing(false);
-                  bk.set_screen(1);
                   refresh_list(&ui, &s); refresh_hist(&ui, &s);
               }
               (0, 4) => {
@@ -2241,6 +2379,26 @@ fn main() -> Result<(), slint::PlatformError> {
               }
               (0, 9) => { let _ = slint::quit_event_loop(); }
               (2, 0) | (2, 1) => { ui.global::<Backend>().set_d_use_api(i == 0); }
+              (2, 10) | (2, 11) => {
+                  // 地域情報ファイルの選択（「保存」で反映）。選んだらすぐ読めるか確かめる
+                  if let Some(p) = rfd::FileDialog::new().set_title("地域情報ファイルを選択").add_filter("地域情報（JSON）", &["json", "txt"]).pick_file() {
+                      let path = p.to_string_lossy().to_string();
+                      match region_db(&path) {
+                          Ok(d) => {
+                              let bk = ui.global::<Backend>();
+                              bk.set_d_region(path.as_str().into());
+                              bk.set_d_region_name(file_name_of(&path).into());
+                              status(&ui, &format!("地域情報ファイルを読み込みました（{}件）。「保存」で反映します", d.entries.len()));
+                          }
+                          Err(e) => status(&ui, &e),
+                      }
+                  }
+              }
+              (2, 12) => {
+                  let bk = ui.global::<Backend>();
+                  bk.set_d_region("".into());
+                  bk.set_d_region_name("".into());
+              }
               (2, 5) => { let bk = ui.global::<Backend>(); bk.set_d_dark(!bk.get_d_dark()); }
               (2, 6) => { let bk = ui.global::<Backend>(); bk.set_d_clock(!bk.get_d_clock()); }
               (2, 7) => { let bk = ui.global::<Backend>(); bk.set_d_sec(!bk.get_d_sec()); }
@@ -2257,6 +2415,21 @@ fn main() -> Result<(), slint::PlatformError> {
           }
       }); }
 
+    // 地域情報をクリック → 地域情報ファイルのURLを、既定のブラウザーで開く（ダブルクリックで2回開かないよう、0.7秒は無視する）
+    { let w = ui.as_weak();
+      let last_open: Rc<Cell<Option<std::time::Instant>>> = Rc::new(Cell::new(None));
+      bk.on_open_region(move |text| {
+          let ui = w.unwrap();
+          if let Some(t) = last_open.get() { if t.elapsed() < std::time::Duration::from_millis(700) { return; } }
+          // 地域情報はURL（複数あるときは空白区切り）。最初のURLを開く
+          let url = text.split_whitespace().next().unwrap_or("").trim_matches(|c| c == '(' || c == ')').to_string();
+          if url.is_empty() { return; }
+          match open_url(&url) {
+              Ok(()) => { last_open.set(Some(std::time::Instant::now())); status(&ui, ""); }
+              Err(m) => status(&ui, &m),
+          }
+      }); }
+
     // コールサイン確定（Enter / Tab）→ 履歴更新 + API検索
     { let (w, a) = (ui.as_weak(), app.clone());
       bk.on_lookup(move |call| {
@@ -2265,7 +2438,22 @@ fn main() -> Result<(), slint::PlatformError> {
           let ui = w.unwrap(); let mut s = a.borrow_mut();
           s.hist_call = call.clone();
           refresh_hist(&ui, &s);
-          if s.cfg.use_api { start_lookup(&ui, s.cfg.api_url.clone(), call); }
+          call_filter_apply(&ui, &mut s, &call);
+          if s.cfg.use_api { start_lookup(&ui, s.cfg.api_url.clone(), call, s.cfg.region_file.clone()); }
+      }); }
+
+    // 「このコールだけ」ボタン：入にすると、入力中のコールサインで絞り込み、以後は確定のたびに絞り込む。切ると元の検索語に戻る
+    { let (w, a) = (ui.as_weak(), app.clone());
+      bk.on_call_filter_toggle(move || {
+          let ui = w.unwrap(); let mut s = a.borrow_mut();
+          s.call_filter = !s.call_filter;
+          ui.global::<Backend>().set_call_filter(s.call_filter);
+          if s.call_filter {
+              let call = ui.global::<Form>().get_call().to_string();
+              call_filter_apply(&ui, &mut s, &call);
+          } else {
+              call_filter_release(&ui, &mut s);
+          }
       }); }
 
     // 保存（入力画面）
@@ -2285,9 +2473,11 @@ fn main() -> Result<(), slint::PlatformError> {
           }
           s.cfg.last = s.last.to_vec();
           s.cfg.save();
-          ui.global::<Form>().invoke_clear();
+          reset_form(&ui, false);
           s.hist_call.clear();
           refresh_hist(&ui, &s);
+          call_filter_release(&ui, &mut s);
+          refresh_list(&ui, &s);
           status(&ui, "保存しました");
           bump_focus(&ui);
       }); }
@@ -2298,12 +2488,19 @@ fn main() -> Result<(), slint::PlatformError> {
           let ui = w.unwrap(); let mut s = a.borrow_mut();
           let i = id as usize;
           if i >= s.recs.len() { return; }
+          if s.editing.is_some() {
+              status(&ui, "編集中です。「保存して終了」「元に戻す」「保存せず終了」「削除」のいずれかで終了してから、別の記録を選んでください");
+              return;
+          }
+          if has_input(&ui, &s.last) {
+              status(&ui, "入力中の内容があります。「保存して次入力」するか「クリア」してから、編集してください");
+              return;
+          }
           s.editing = Some(i);
           s.orig = Some(s.recs[i].clone());
           ui.global::<Form>().invoke_put((&s.recs[i]).into());
           let bk = ui.global::<Backend>();
           bk.set_editing(true);
-          bk.set_screen(0);
           status(&ui, "");
           bump_focus(&ui);
       }); }
@@ -2334,12 +2531,12 @@ fn main() -> Result<(), slint::PlatformError> {
               _ => {}
           }
           s.editing = None; s.orig = None;
-          ui.global::<Form>().invoke_clear();
+          reset_form(&ui, false);
           let bk = ui.global::<Backend>();
           bk.set_editing(false);
-          bk.set_screen(1);
           status(&ui, "");
           refresh_list(&ui, &s);
+          bump_focus(&ui);   // 日付欄へ
       }); }
 
     // 検索のカラー絞り込みボタン（検索欄の「色:赤」などを入れたり外したりする）
@@ -2379,6 +2576,7 @@ fn main() -> Result<(), slint::PlatformError> {
     { let (w, a) = (ui.as_weak(), app.clone());
       bk.on_row_color(move |id, k| {
           let ui = w.unwrap(); let mut s = a.borrow_mut();
+          if s.editing.is_some() { status(&ui, "編集中は、リストからマークを変えられません。編集を終了してから行ってください"); return; }
           let mut ids = sel_ids(&s);
           if !ids.contains(&(id as usize)) { ids = vec![id as usize]; }
           ids.retain(|&i| i < s.recs.len());
@@ -2395,6 +2593,7 @@ fn main() -> Result<(), slint::PlatformError> {
     { let (w, a) = (ui.as_weak(), app.clone());
       bk.on_row_delete(move |id| {
           let ui = w.unwrap(); let mut s = a.borrow_mut();
+          if s.editing.is_some() { status(&ui, "編集中は、リストから削除できません。編集を終了してから行ってください"); return; }
           let mut ids = sel_ids(&s);
           if !ids.contains(&(id as usize)) { ids = vec![id as usize]; }
           ids.retain(|&i| i < s.recs.len());
@@ -2421,7 +2620,7 @@ fn main() -> Result<(), slint::PlatformError> {
           refresh_list(&ui, &s); refresh_hist(&ui, &s);
       }); }
     { let (w, a) = (ui.as_weak(), app.clone());
-      bk.on_search(move |q| { let ui = w.unwrap(); let mut s = a.borrow_mut(); s.query = q.to_string(); ui.global::<Backend>().set_query(q); refresh_list(&ui, &s); }); }
+      bk.on_search(move |q| { let ui = w.unwrap(); let mut s = a.borrow_mut(); s.call_applied = false; s.query = q.to_string(); ui.global::<Backend>().set_query(q); refresh_list(&ui, &s); }); }
 
     // 起動時：最後に開いたファイルの一覧表示から。無ければ案内を表示
     // ウィンドウを先に表示してイベントループに入ってから読み込む（起動直後の「応答していません」対策）
@@ -2446,7 +2645,6 @@ fn main() -> Result<(), slint::PlatformError> {
             if !opened {
                 let bk = ui.global::<Backend>();
                 bk.set_message("「ファイル」メニューから、ファイルを開くか新規作成してください".into());
-                bk.set_screen(1);
             }
         });
     }

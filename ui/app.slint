@@ -4,15 +4,15 @@ export struct Edit { text: string, cursor: int }
 export struct Dist { dist: string, bear: string }
 export struct Entry {
     date: string, t-start: string, t-end: string, call: string, rst-s: string, rst-r: string,
-    freq: string, mode: string, power: string, name: string, qth: string, memo: string,
+    freq: string, mode: string, power: string, name: string, qth: string, operator: string, memo: string,
     loc: string, num: string, spec: string, gl: string, ngl: string, dist: string, bear: string,
-    color: string,
+    region: string, color: string,
 }
 export struct LogRow {
     id: int, date: string, t-start: string, t-end: string, call: string, rst-s: string, rst-r: string,
-    freq: string, mode: string, power: string, name: string, qth: string, memo: string, memo-full: string,
+    freq: string, mode: string, power: string, name: string, qth: string, operator: string, memo: string, memo-full: string,
     loc: string, num: string, spec: string, gl: string, ngl: string, dist: string, bear: string,
-    color: string,
+    region: string, color: string,
 }
 
 export global Form {
@@ -27,35 +27,40 @@ export global Form {
     in-out property <string> power;
     in-out property <string> name;
     in-out property <string> qth;
+    in-out property <string> operator;   // オペレーター
     in-out property <string> memo;
     in-out property <string> loc;
     in-out property <string> num;
     in-out property <string> spec;
     in-out property <string> gl;     // 入力した相手局のGL
-    in-out property <string> ngl;    // ネットで調べた相手局のGL
+    in-out property <string> ngl;    // 地域情報ファイルから引いた相手局のGL（ファイルを使わないときは、国土地理院で調べたGL）
+    in-out property <string> region; // 地域情報（地域情報ファイルから）
     in-out property <string> dist;   // 自局との距離
     in-out property <string> bear;   // 自局から見た方角
     in-out property <string> color;  // 色（""=なし, red, yellow, green）
     public function get() -> Entry {
         return { date: date, t-start: t-start, t-end: t-end, call: call, rst-s: rst-s, rst-r: rst-r,
-                 freq: freq, mode: mode, power: power, name: name, qth: qth, memo: memo,
-                 loc: loc, num: num, spec: spec, gl: gl, ngl: ngl, dist: dist, bear: bear, color: color };
+                 freq: freq, mode: mode, power: power, name: name, qth: qth, operator: operator, memo: memo,
+                 loc: loc, num: num, spec: spec, gl: gl, ngl: ngl, dist: dist, bear: bear, region: region, color: color };
     }
     public function put(e: Entry) {
         date = e.date; t-start = e.t-start; t-end = e.t-end; call = e.call; rst-s = e.rst-s; rst-r = e.rst-r;
-        freq = e.freq; mode = e.mode; power = e.power; name = e.name; qth = e.qth; memo = e.memo;
-        loc = e.loc; num = e.num; spec = e.spec; gl = e.gl; ngl = e.ngl; dist = e.dist; bear = e.bear; color = e.color;
+        freq = e.freq; mode = e.mode; power = e.power; name = e.name; qth = e.qth; operator = e.operator; memo = e.memo;
+        loc = e.loc; num = e.num; spec = e.spec; gl = e.gl; ngl = e.ngl; dist = e.dist; bear = e.bear; region = e.region; color = e.color;
     }
-    public function set-info(l: string, n: string, s: string, g: string) { loc = l; num = n; spec = s; ngl = g; }
+    public function set-info(l: string, n: string, s: string, g: string, r: string) { loc = l; num = n; spec = s; ngl = g; region = r; }
     public function clear() {
         date = ""; t-start = ""; t-end = ""; call = ""; rst-s = ""; rst-r = "";
-        freq = ""; mode = ""; power = ""; name = ""; qth = ""; memo = "";
-        loc = ""; num = ""; spec = ""; gl = ""; ngl = ""; dist = ""; bear = ""; color = "";
+        freq = ""; mode = ""; power = ""; name = ""; qth = ""; operator = ""; memo = "";
+        loc = ""; num = ""; spec = ""; gl = ""; ngl = ""; dist = ""; bear = ""; region = ""; color = "";
     }
 }
 
 export global Backend {
-    in-out property <int> screen: 1;          // 0=入力/編集, 1=一覧
+    in-out property <int> screen: 0;          // （使っていない。入力・リスト・編集は1つの画面）
+    in-out property <bool> call-filter: true;   // 「このコールだけ」（入力中のコールサインでリストを絞り込む）
+    callback call-filter-toggle();
+    in-out property <int> list-tick: 0;       // F12：リストへフォーカス
     in-out property <bool> editing: false;
     in-out property <bool> use-api: true;
     in-out property <string> status;
@@ -90,6 +95,8 @@ export global Backend {
     in-out property <bool> d-popup: true;
     in-out property <string> d-call;
     in-out property <string> d-gl;
+    in-out property <string> d-region;        // 設定メニューで選んだ地域情報ファイルのパス
+    in-out property <string> d-region-name;   // そのファイル名（表示用）
     in-out property <[bool]> d-col-show;
     in-out property <[int]> d-col-order;   // 設定メニューで編集中の表示順（項目番号を左から）
     in-out property <string> clock-text;
@@ -109,6 +116,7 @@ export global Backend {
     callback goto(int);
     callback menu(int, int);
     callback lookup(string);
+    callback open-region(string);   // 地域情報（URL）をクリック → 既定のブラウザーでWebページを開く
     callback save();
     callback edit-row(int);
     in-out property <bool> confirm-del: false;   // 削除の確認画面を出す
@@ -197,15 +205,15 @@ export global Metrics {
     in-out property <string> mono-font: "Consolas";
 }
 // 項目番号：0=日付 1=開始 2=終了 3=コールサイン 4=RST(S) 5=RST(R) 6=周波数 7=モード 8=出力 9=名前 10=QTH
-//           11=常置場所 12=市郡区ナンバー 13=一括表示 14=メモ 15=GL 16=検索GL 17=距離 18=方角
+//           11=常置場所 12=市郡区/都府県支庁ナンバー 13=一括表示 14=メモ 15=GL 16=検索GL 17=距離 18=方角 19=マーク 20=地域情報 21=オペレーター
 export global Cols {
     out property <[string]> head: ["日付", "開始", "終了", "コールサイン", "RST(S)", "RST(R)", "周波数", "モード", "出力",
-        "名前", "QTH", "常置場所", "市郡区ナンバー", "一括表示", "メモ", "GL", "検索GL", "距離", "方角", "色"];
+        "名前", "QTH", "常置場所", "市郡区/都府県支庁ナンバー", "一括表示", "メモ", "GL", "検索GL", "距離", "方角", "マーク", "地域情報", "オペレーター"];
     out property <[string]> name: ["日付", "開始時刻", "終了時刻", "コールサイン", "RST(S)", "RST(R)", "周波数", "モード", "出力",
-        "名前", "QTH", "常置場所", "市郡区ナンバー", "一括表示", "メモ", "GL", "検索GL", "距離", "方角", "カラー"];
+        "名前", "QTH", "常置場所", "市郡区/都府県支庁ナンバー", "一括表示", "メモ", "GL", "検索GL", "距離", "方角", "マーク", "地域情報", "オペレーター"];
     // 等幅フォントで表示する項目
     out property <[bool]> mono: [true, true, true, true, true, true, true, true, true, false, false, false, true, true,
-        false, true, true, true, false, false];
+        false, true, true, true, false, false, false, true];
 }
 
 // ---- 入力欄 ------------------------------------------------------------
@@ -386,10 +394,10 @@ component Choice inherits Rectangle {
 
 component FieldLabel inherits VerticalLayout {
     in property <string> label;
-    spacing: 2px;
+    spacing: 1px;
     alignment: start;
     min-width: 20px;
-    Text { text: root.label; font-size: 15px; color: Theme.text2; }
+    Text { text: root.label; font-size: 14px; color: Theme.text2; height: 20px; }
     @children
 }
 
@@ -457,6 +465,8 @@ component MenuPanel inherits Rectangle {
     in property <bool> call-input: false;
     in property <bool> footer: false;
     in property <[bool]> dis;   // 実行できない（灰色にする）項目
+    in property <[string]> tips;   // 項目にマウスポインターが当たったときに、ポップアップで出す文字（空なら出さない）
+    property <int> hov: -1;
     callback picked(int);
     callback save();
     callback cancel();
@@ -470,7 +480,9 @@ component MenuPanel inherits Rectangle {
             height: 28px;
             background: mta.has-hover && it != "" && !root.dis[i] ? Theme.hover : transparent;
             if it == "": Rectangle { y: 13px; height: 1px; background: Theme.sep; }
-            if it != "": Text { x: 10px; text: it; font-size: 14px; color: root.dis[i] ? #9a9a9a : Theme.text; vertical-alignment: center; }
+            if it != "": Text { x: 10px; width: parent.width - 20px; text: it; overflow: elide; font-size: 14px; color: root.dis[i] ? #9a9a9a : Theme.text; vertical-alignment: center; }
+            property <bool> h: mta.has-hover;
+            changed h => { if (self.h) { root.hov = i; } else if (root.hov == i) { root.hov = -1; } }
             mta := TouchArea { clicked => { if (!root.dis[i]) { root.picked(i); } } }
         }
         if root.call-input: Rectangle {
@@ -515,6 +527,15 @@ component MenuPanel inherits Rectangle {
                 Btn { label: "キャンセル"; k: 0.6667; tab-skip: true; clicked => { root.cancel(); } }
             }
         }
+    }
+    // 項目にマウスポインターが当たったときの、ポップアップ（項目の下に出す）
+    if root.hov >= 0 && root.tips[root.hov] != "": Rectangle {
+        x: 10px;
+        y: (root.hov + 1) * 28px + 4px;
+        width: pt.preferred-width + 24px;
+        height: pt.preferred-height + 12px;
+        background: Theme.tip-bg; border-width: 1px; border-color: Theme.tip-border;
+        pt := Text { x: 12px; y: 6px; text: root.tips[root.hov]; font-size: 14px; color: Theme.tip-text; }
     }
 }
 
@@ -623,12 +644,27 @@ component RowLine inherits Rectangle {
     // 項目番号 → 表示する文字
     property <[string]> cells: [root.r.date, root.r.t-start, root.r.t-end, root.r.call, root.r.rst-s, root.r.rst-r,
         root.r.freq, root.r.mode, root.r.power, root.r.name, root.r.qth, root.r.loc, root.r.num, root.r.spec, root.r.memo,
-        root.r.gl, root.r.ngl, root.r.dist, root.r.bear, ""];
+        root.r.gl, root.r.ngl, root.r.dist, root.r.bear, "", root.r.region, root.r.operator];
+    property <bool> rgn-hover: false;   // 地域情報のセルの上にマウスがある
     Rectangle {
         x: 0px; y: 0px;
         width: max(root.width, rowlay.min-width);
         height: root.height;
-        background: root.selected ? Theme.row-sel : rta.has-hover ? Theme.row-hover : root.shade ? Theme.row-shade : Theme.row;
+        background: root.selected ? Theme.row-sel : (rta.has-hover || root.rgn-hover) ? Theme.row-hover : root.shade ? Theme.row-shade : Theme.row;
+    }
+    // 行全体のクリック（地域情報のセルだけは、その上に重ねたTouchAreaが受ける。下の rowlay より先に置く）
+    rta := TouchArea {
+        width: max(root.width, rowlay.min-width);
+        clicked => { root.clicked(); }
+        double-clicked => { if (!root.header) { root.dbl(); } }
+        pointer-event(e) => {
+            if (!root.header && e.button == PointerEventButton.left && e.kind == PointerEventKind.up) {
+                root.mod-clicked(e.modifiers.control, e.modifiers.shift);
+            }
+            if (!root.header && e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                root.context(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
     }
     rowlay := HorizontalLayout {
         padding-left: 6px;
@@ -643,26 +679,35 @@ component RowLine inherits Rectangle {
                 text: root.cells[ci];
                 font-family: Cols.mono[ci] ? Metrics.mono-font : "";
                 font-size: Cols.mono[ci] ? 19.8px : 18px;   // 等幅フォントは1.1倍
+                color: (ci == 20 && root.r.region != "" && root.r.region != "Not found") ? (Theme.dark ? #8ab4f8 : #1a56c4) : Theme.text;   // 地域情報はリンクの色
+            }
+            // 地域情報：クリックすると、既定のブラウザーでWebページを開く（Ctrl・Shiftつきのクリックは、行の選択だけ）
+            if ci == 20: TouchArea {
+                mouse-cursor: pointer;
+                property <bool> h: self.has-hover;
+                changed h => { root.rgn-hover = self.h; }
+                double-clicked => { if (!root.header) { root.dbl(); } }
+                pointer-event(e) => {
+                    if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) {
+                        root.clicked();
+                        if (!root.header) {
+                            root.mod-clicked(e.modifiers.control, e.modifiers.shift);
+                            if (!e.modifiers.control && !e.modifiers.shift && root.r.region != "" && root.r.region != "Not found") {
+                                Backend.open-region(root.r.region);
+                            }
+                        }
+                    }
+                    if (!root.header && e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                        root.context(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                    }
+                }
             }
         }
         Rectangle { horizontal-stretch: 1; }
     }
-    rta := TouchArea {
-        width: max(root.width, rowlay.min-width);
-        clicked => { root.clicked(); }
-        double-clicked => { if (!root.header) { root.dbl(); } }
-        pointer-event(e) => {
-            if (!root.header && e.button == PointerEventButton.left && e.kind == PointerEventKind.up) {
-                root.mod-clicked(e.modifiers.control, e.modifiers.shift);
-            }
-            if (!root.header && e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
-                root.context(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
-            }
-        }
-    }
     out property <length> mx: rta.mouse-x;
     callback hovered(bool);
-    property <bool> hv: rta.has-hover && root.tooltip;
+    property <bool> hv: (rta.has-hover || root.rgn-hover) && root.tooltip;
     changed hv => { root.hovered(root.hv); }
 }
 
@@ -697,7 +742,7 @@ component HeaderLine inherits Rectangle {
         spacing: 6px;
         for ci in Backend.vis-cols: HCell {
             c: ci;
-            resizable: ci != 19;   // カラーの列は、幅を変えない
+            resizable: true;
             label: Cols.head[ci];
             horizontal-stretch: 0;
         }
@@ -756,47 +801,166 @@ component VScroll inherits Rectangle {
     }
 }
 
-component Hist inherits Rectangle {
-    min-height: 150px;
+component HScroll inherits Rectangle {
+    in property <length> view-w;
+    in property <length> page-w;
+    in-out property <length> pos;
+    height: 14px;
+    background: Theme.head;
+    property <length> scroll-max: root.view-w - root.page-w;
+    property <length> thumb-w: root.scroll-max > 0px ? max(30px, root.width * root.page-w / root.view-w) : root.width;
+    property <length> range: root.width - root.thumb-w;
+    function apply(x: length) {
+        if (root.scroll-max <= 0px || root.range <= 0px) { return; }
+        let f = (x - root.thumb-w / 2) / root.range;
+        root.pos = -(f < 0 ? 0 : (f > 1 ? 1 : f)) * root.scroll-max;
+    }
+    Rectangle {
+        y: 2px;
+        height: parent.height - 4px;
+        width: root.thumb-w;
+        x: root.scroll-max > 0px ? (-root.pos / root.scroll-max) * root.range : 0px;
+        border-radius: 4px;
+        background: (hta.has-hover || hta.pressed) ? Theme.focus : Theme.border;
+    }
+    hta := TouchArea {
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.apply(self.mouse-x); } }
+        moved => { root.apply(self.mouse-x); }
+    }
+}
+
+// ---- リスト（入力・編集のときも、画面の下に出したまま）----------------------------
+component ListScreen inherits Rectangle {
     property <int> tip-id: -1;
     property <bool> tip-on: false;
     property <LogRow> tip-row;
     property <length> tip-x: 0px;
     property <length> tip-y: 0px;
+    property <int> sel: -1;                     // キーボードで選んだ行
+    property <bool> asc: Backend.sort-asc;
+    property <string> q: Backend.query;
+    min-height: 200px;
+    property <int> ltick: Backend.list-tick;
+    changed ltick => { list-fs.focus(); }
     property <int> ht: Backend.hscroll-tick;
-    changed ht => {
-        hlv.content-x = max(min(0px, hlv.content-x - Backend.hscroll-dir * 80px), min(0px, hlv.visible-width - hlv.content-width));
+    changed ht => { root.hscroll(Backend.hscroll-dir); }
+    changed asc => { root.sel = -1; }
+    changed q => { root.sel = -1; sb.text = root.q; lv.content-y = 0px; }
+    property <int> nrows: Backend.rows.length;
+    changed nrows => { lv.content-y = Math.min(0px, Math.max(lv.content-y, lv.height - Backend.rows.length * 34px)); }
+
+    function hscroll(d: int) {
+        lv.content-x = max(min(0px, lv.content-x - d * 80px), min(0px, lv.visible-width - lv.content-width));
     }
-    // 履歴の行をクリックすると、←→ で左右にスクロールできる（入力欄にいるときは、Alt+←/→）
-    hist-fs := FocusScope {
+
+    function select(i: int) {
+        let n = Backend.rows.length;
+        if (n == 0) { return; }
+        root.sel = i < 0 ? 0 : (i > n - 1 ? n - 1 : i);
+        Backend.sel-click(root.sel, false, false);
+        if (root.sel * 34px < -lv.content-y) { lv.content-y = -root.sel * 34px; }
+        if ((root.sel + 1) * 34px > -lv.content-y + lv.height) { lv.content-y = -((root.sel + 1) * 34px - lv.height); }
+    }
+    init => { sb.text = Backend.query; }
+
+    // キー操作（大きさ0。検索欄からTabで移ってくる）
+    list-fs := FocusScope {
         width: 0px; height: 0px;
         key-pressed(e) => {
-            if (e.text == Key.LeftArrow) { hlv.content-x = max(min(0px, hlv.content-x + 80px), min(0px, hlv.visible-width - hlv.content-width)); return EventResult.accept; }
-            if (e.text == Key.RightArrow) { hlv.content-x = max(min(0px, hlv.content-x - 80px), min(0px, hlv.visible-width - hlv.content-width)); return EventResult.accept; }
+            if (e.text == Key.F11) { Backend.goto(0); return EventResult.accept; }
+            if (e.text == Key.F12) { Backend.goto(1); return EventResult.accept; }
+            if ((e.text == "a" || e.text == "A" || e.text == "\u{1}") && e.modifiers.control) { Backend.sel-all(); return EventResult.accept; }
+            if (e.text == Key.LeftArrow) { root.hscroll(-1); return EventResult.accept; }
+            if (e.text == Key.RightArrow) { root.hscroll(1); return EventResult.accept; }
+            if ((e.text == Key.Tab && !e.modifiers.shift) || e.text == Key.DownArrow) { root.select(root.sel + 1); return EventResult.accept; }
+            if (e.text == Key.Backtab || (e.text == Key.Tab && e.modifiers.shift) || e.text == Key.UpArrow) { root.select(root.sel - 1); return EventResult.accept; }
+            if (e.text == Key.PageDown) { root.select(root.sel + 15); return EventResult.accept; }
+            if (e.text == Key.PageUp) { root.select(root.sel - 15); return EventResult.accept; }
+            if (e.text == Key.Home) { root.select(0); return EventResult.accept; }
+            if (e.text == Key.End) { root.select(Backend.rows.length - 1); return EventResult.accept; }
+            if (e.text == Key.Return && root.sel >= 0 && root.sel < Backend.rows.length) {
+                Backend.edit-row(Backend.rows[root.sel].id);
+                return EventResult.accept;
+            }
             return EventResult.reject;
         }
     }
+
     VerticalLayout {
-        spacing: 6px;
+        padding: 0px;
+        spacing: 8px;
         HorizontalLayout {
             spacing: 8px;
             alignment: start;
-            Text { text: "履歴"; font-size: 24px; color: Theme.text; vertical-alignment: center; }
-            Text { text: "\{Backend.history.length}件"; font-size: 24px; color: Theme.text; vertical-alignment: center; }
-            Btn { small: true; tab-skip: true; label: "日時昇順"; selected: Backend.sort-asc; clicked => { Backend.sort(true); } }
-            Btn { small: true; tab-skip: true; label: "日時降順"; selected: !Backend.sort-asc; clicked => { Backend.sort(false); } }
+            VerticalLayout {
+                alignment: end;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: "リスト"; font-size: 20px; color: Theme.text; vertical-alignment: center; }
+                    Text { text: Backend.query == "" ? "\{Backend.total-count}件" : "\{Backend.rows.length}件 / 全\{Backend.total-count}件"; font-size: 20px; color: Theme.text; vertical-alignment: center; overflow: elide; min-width: 40px; }
+                    Btn { small: true; tab-skip: true; label: "日時昇順"; selected: Backend.sort-asc; clicked => { Backend.sort(true); } }
+                    Btn { small: true; tab-skip: true; label: "日時降順"; selected: !Backend.sort-asc; clicked => { Backend.sort(false); } }
+                    Btn { small: true; tab-skip: true; label: "このコールだけ"; selected: Backend.call-filter; clicked => { Backend.call-filter-toggle(); } }
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            FieldLabel {
+                label: "マークで絞り込み"; preferred-width: 4px * 3 + 36px * 4 + 16px * 4; min-width: 240px; horizontal-stretch: 0;
+                Rectangle {
+                    height: 36px;
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 4px;
+                        for cc[i] in ["red", "yellow", "green"]: HorizontalLayout {
+                            spacing: 2px;
+                            ColorDot { width: 14px; value: cc; }
+                            VerticalLayout { alignment: center; Btn {
+                                small: true; tab-skip: true; width: 36px;
+                                label: i == 0 ? "赤" : i == 1 ? "黄" : "緑";
+                                selected: Backend.color-on(Backend.query, cc);
+                                clicked => { sb.text = Backend.color-toggle(Backend.query, cc); Backend.search(sb.text); }
+                            } }
+                        }
+                        HorizontalLayout {
+                            spacing: 2px;
+                            Rectangle { width: 14px; }   // 各色の印と同じ幅（ボタンの間隔をそろえる）
+                            VerticalLayout { alignment: center; Btn {
+                                small: true; tab-skip: true; width: 36px; label: "なし";
+                                selected: Backend.color-on(Backend.query, "none");
+                                clicked => { sb.text = Backend.color-toggle(Backend.query, "none"); Backend.search(sb.text); }
+                            } }
+                        }
+                    }
+                }
+            }
+            FieldLabel {
+                label: "検索"; preferred-width: Metrics.cw * 48 + 22px + 8px + 70px; min-width: Metrics.cw * 48 + 22px + 8px + 70px; horizontal-stretch: 0;
+                HorizontalLayout {
+                    spacing: 8px;
+                    sb := Field { preferred-width: Metrics.cw * 48 + 22px; min-width: Metrics.cw * 48 + 22px; horizontal-stretch: 0; accepted => { Backend.search(self.text); } }
+                    VerticalLayout { alignment: center; Btn { small: true; tab-skip: true; label: "クリア"; clicked => { sb.text = ""; Backend.search(""); } } }
+                }
+            }
         }
-        HeaderLine { off: hlv.content-x; }
-        HorizontalLayout {
+        HeaderLine { off: lv.content-x; }
+        VerticalLayout {
+         vertical-stretch: 1;
+         spacing: 0px;
+         HorizontalLayout {
           vertical-stretch: 1;
           spacing: 4px;
-          hlv := ListView {
+          lv := ListView {
             horizontal-stretch: 1;
-            for x[i] in Backend.history: RowLine {
+            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+            vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+            for x[i] in Backend.rows: RowLine {
                 r: x;
-                clicked => { hist-fs.focus(); }
                 shade: Math.mod(i, 2) == 1;
+                selected: Backend.msel[i];
                 tooltip: true;
+                mod-clicked(ctrl, shift) => { root.sel = i; Backend.sel-click(i, ctrl, shift); list-fs.focus(); }
+                dbl => { Backend.edit-row(x.id); }
+                context(cx, cy) => { root.sel = i; if (!Backend.msel[i]) { Backend.sel-click(i, false, false); } list-fs.focus(); Backend.ctx-x = cx; Backend.ctx-y = cy; Backend.ctx-id = x.id; }
                 hovered(on) => {
                     if (on) {
                         root.tip-row = x;
@@ -810,9 +974,22 @@ component Hist inherits Rectangle {
                 }
             }
           }
-          VScroll { view-h: hlv.content-height; page-h: hlv.height; pos <=> hlv.content-y; }
+          VScroll { view-h: lv.content-height; page-h: lv.height; pos <=> lv.content-y; }
+         }
+         // 横スクロールバー（リストの幅に合わせる。縦スクロールバーの下は空ける）
+         HorizontalLayout {
+          spacing: 4px;
+          HScroll { horizontal-stretch: 1; view-w: lv.content-width; page-w: lv.visible-width; pos <=> lv.content-x; }
+          Rectangle { width: 14px; }
+         }
         }
     }
+
+    if Backend.message != "": Text {
+        x: 0px; y: 140px; width: root.width;
+        text: Backend.message; font-size: 21px; color: Theme.text3; horizontal-alignment: center;
+    }
+
     RowTip { on: root.tip-on; data: root.tip-row; px: root.tip-x; py: root.tip-y; box-w: root.width; box-h: root.height; }
 }
 
@@ -820,7 +997,7 @@ component Hist inherits Rectangle {
 component InputScreen inherits Rectangle {
     property <int> tick: Backend.focus-tick;
     changed tick => { date-f.focus-input(); }
-    init => { date-f.focus-input(); }
+    init => { if (Form.date == "") { Form.date = Backend.now(0); } date-f.focus-input(); }
     property <int> clip-tick: Clip.tick;
     changed clip-tick => {
         if (memo-te.has-focus) {
@@ -832,16 +1009,18 @@ component InputScreen inherits Rectangle {
     Timer {
         interval: 60ms;
         running: true;
-        triggered => { self.running = false; date-f.focus-input(); }
+        triggered => { self.running = false; if (Form.date == "" && !Backend.editing) { Form.date = Backend.now(0); } date-f.focus-input(); }
     }
 
     VerticalLayout {
-        padding: 12px;
-        spacing: 10px;
+        padding: 2px;
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 3px;
 
         // 1段目（左側の項目：ホバーでポップアップ）
         hover := TouchArea {
-            height: 60px;
+            height: 56px;
             HorizontalLayout {
                 spacing: 8px;
                 alignment: start;
@@ -908,15 +1087,15 @@ component InputScreen inherits Rectangle {
             }
         }
 
-        // 2段目：メモ（半角72文字・5行）と、右側に2段（常置場所 / 市郡区ナンバー / 一括表示 と GL / 検索GL / 距離 / 方角）
+        // 2段目：メモ（半角72文字・4行）と、右側に2段（常置場所 / 市郡区/都府県支庁ナンバー / 一括表示 と 検索GL / 距離 / 方角 / 地域情報）
         HorizontalLayout {
-            height: 188px;
+            height: 141px;   // メモ：項目名20 + 1 + 120
             spacing: 8px;
             alignment: start;
             FieldLabel {
                 label: "メモ"; preferred-width: Metrics.cw * 72 + 24px;
                 Rectangle {
-                    height: 162px;
+                    height: 120px;   // メモ窓の高さ
                     background: Theme.field;
                     border-width: memo-te.has-focus ? 3px : 1px;
                     border-color: memo-te.has-focus ? Theme.focus : Theme.border;
@@ -930,7 +1109,7 @@ component InputScreen inherits Rectangle {
                                 return EventResult.accept;
                             }
                             if (e.text == Key.PageDown || e.text == Key.Tab) {
-                                end-f.focus-input();
+                                op-f.focus-input();
                                 return EventResult.accept;
                             }
                             return EventResult.reject;
@@ -957,7 +1136,7 @@ component InputScreen inherits Rectangle {
                 }
             }
             VerticalLayout {
-                spacing: 8px;
+                spacing: 3px;
                 alignment: start;
                 HorizontalLayout {
                     spacing: 8px;
@@ -967,7 +1146,7 @@ component InputScreen inherits Rectangle {
                         Field { display: true; active: Backend.use-api; text: Form.loc; }
                     }
                     FieldLabel {
-                        label: "市郡区ナンバー"; preferred-width: Metrics.cw * 12 + 22px;
+                        label: "市郡区/都府県支庁ナンバー"; preferred-width: Metrics.cw * 15 + 22px;
                         Field { display: true; mono: true; active: Backend.use-api; text: Form.num; }
                     }
                     FieldLabel {
@@ -990,28 +1169,49 @@ component InputScreen inherits Rectangle {
                         label: "方角"; preferred-width: Metrics.cw * 12 + 22px;
                         Field { display: true; text: Form.bear; }
                     }
+                    FieldLabel {
+                        label: "地域情報"; preferred-width: Metrics.cw * 20 + 22px; horizontal-stretch: 1;
+                        Rectangle {
+                            height: 36px;
+                            Field { display: true; active: Backend.use-api; text: Form.region; width: parent.width; height: parent.height; }
+                            // クリックすると、既定のブラウザーでWebページを開く
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                enabled: Form.region != "" && Form.region != "Not found";
+                                clicked => { Backend.open-region(Form.region); }
+                            }
+                        }
+                    }
                 }
             }
         }
 
-        // 3段目：終了時刻（左）／ 保存・編集ボタン（右）
+        // 3段目：オペレーター・終了時刻・マーク（メモ窓の下、左から）と、保存・編集ボタン（右から。オペレーターの欄と同じ高さ）
         HorizontalLayout {
-            height: 62px;
+            height: 57px;   // 項目名20 + 1 + 欄36
             spacing: 8px;
-            FieldLabel {
-                label: "終了時刻"; preferred-width: Metrics.cw * 5 + 24px;
-                end-f := Field {
-                    kind: 3; mono: true; own-tab: true; tab-next => { Backend.end-tick += 1; } tab-prev => { memo-fs.focus(); } text <=> Form.t-end;
-                    focus-gained => { if (Form.t-end == "") { Form.t-end = Backend.now(1); } self.cursor-end(); }
-                }
+        FieldLabel {
+            label: "オペレーター"; preferred-width: Metrics.cw * 12 + 22px;
+            op-f := Field {
+                mono: true; own-tab: true; tab-next => { end-f.focus-input(); } tab-prev => { memo-fs.focus(); } text <=> Form.operator;
             }
-            FieldLabel {
-                label: "カラー"; preferred-width: 34px * 4 + 6px * 3;
-                ColorPick { }
+        }
+        FieldLabel {
+            label: "終了時刻"; preferred-width: Metrics.cw * 5 + 24px;
+            end-f := Field {
+                kind: 3; mono: true; own-tab: true; tab-next => { Backend.end-tick += 1; } tab-prev => { op-f.focus-input(); } text <=> Form.t-end;
+                focus-gained => { if (Form.t-end == "") { Form.t-end = Backend.now(1); } self.cursor-end(); }
             }
+        }
+        FieldLabel {
+            label: "マーク"; preferred-width: 34px * 4 + 6px * 3;
+            ColorPick { }
+        }
+
             Rectangle { horizontal-stretch: 1; }
             VerticalLayout {
                 alignment: end;
+                padding-bottom: 4px;   // 欄（高さ36）の中央に、ボタン（高さ28）をそろえる
                 HorizontalLayout {
                     spacing: 8px;
                     if !Backend.editing: HorizontalLayout {
@@ -1066,173 +1266,13 @@ component InputScreen inherits Rectangle {
             }
         }
 
-        // 履歴（編集中は同じ大きさのダミー）
-        Rectangle { height: 24px; }
-        if !Backend.editing: Hist { vertical-stretch: 1; }
-        if Backend.editing: Rectangle { vertical-stretch: 1; }
+        // リスト（入力・編集のどちらのときも出したまま。行のダブルクリックで編集に入る）
+        Rectangle { height: 7px; }
+        ListScreen { vertical-stretch: 1; }
     }
 }
 
 // ---- 一覧画面 ---------------------------------------------------------------------
-component ListScreen inherits Rectangle {
-    property <int> tip-id: -1;
-    property <bool> tip-on: false;
-    property <LogRow> tip-row;
-    property <length> tip-x: 0px;
-    property <length> tip-y: 0px;
-    property <int> sel: -1;                     // キーボードで選んだ行
-    property <bool> asc: Backend.sort-asc;
-    property <string> q: Backend.query;
-    property <int> ftick: Backend.focus-tick;
-    changed ftick => { list-fs.focus(); }
-    property <int> ht: Backend.hscroll-tick;
-    changed ht => { root.hscroll(Backend.hscroll-dir); }
-    changed asc => { root.sel = -1; }
-    changed q => { root.sel = -1; }
-
-    function hscroll(d: int) {
-        lv.content-x = max(min(0px, lv.content-x - d * 80px), min(0px, lv.visible-width - lv.content-width));
-    }
-
-    function select(i: int) {
-        let n = Backend.rows.length;
-        if (n == 0) { return; }
-        root.sel = i < 0 ? 0 : (i > n - 1 ? n - 1 : i);
-        Backend.sel-click(root.sel, false, false);
-        if (root.sel * 34px < -lv.content-y) { lv.content-y = -root.sel * 34px; }
-        if ((root.sel + 1) * 34px > -lv.content-y + lv.height) { lv.content-y = -((root.sel + 1) * 34px - lv.height); }
-    }
-    init => { sb.text = Backend.query; list-fs.focus(); }
-    Timer {
-        interval: 60ms;
-        running: true;
-        triggered => { self.running = false; list-fs.focus(); }
-    }
-
-    // キー操作（大きさ0。検索欄からTabで移ってくる）
-    list-fs := FocusScope {
-        width: 0px; height: 0px;
-        key-pressed(e) => {
-            if (e.text == Key.F11) { Backend.goto(0); return EventResult.accept; }
-            if (e.text == Key.F12) { Backend.goto(1); return EventResult.accept; }
-            if ((e.text == "a" || e.text == "A" || e.text == "\u{1}") && e.modifiers.control) { Backend.sel-all(); return EventResult.accept; }
-            if (e.text == Key.LeftArrow) { root.hscroll(-1); return EventResult.accept; }
-            if (e.text == Key.RightArrow) { root.hscroll(1); return EventResult.accept; }
-            if ((e.text == Key.Tab && !e.modifiers.shift) || e.text == Key.DownArrow) { root.select(root.sel + 1); return EventResult.accept; }
-            if (e.text == Key.Backtab || (e.text == Key.Tab && e.modifiers.shift) || e.text == Key.UpArrow) { root.select(root.sel - 1); return EventResult.accept; }
-            if (e.text == Key.PageDown) { root.select(root.sel + 15); return EventResult.accept; }
-            if (e.text == Key.PageUp) { root.select(root.sel - 15); return EventResult.accept; }
-            if (e.text == Key.Home) { root.select(0); return EventResult.accept; }
-            if (e.text == Key.End) { root.select(Backend.rows.length - 1); return EventResult.accept; }
-            if (e.text == Key.Return && root.sel >= 0 && root.sel < Backend.rows.length) {
-                Backend.edit-row(Backend.rows[root.sel].id);
-                return EventResult.accept;
-            }
-            return EventResult.reject;
-        }
-    }
-
-    VerticalLayout {
-        padding: 12px;
-        spacing: 8px;
-        HorizontalLayout {
-            spacing: 8px;
-            alignment: start;
-            VerticalLayout {
-                alignment: end;
-                HorizontalLayout {
-                    spacing: 8px;
-                    Text { text: "リスト"; font-size: 24px; color: Theme.text; vertical-alignment: center; }
-                    Text { text: "\{Backend.total-count}件"; font-size: 24px; color: Theme.text; vertical-alignment: center; }
-                    Btn { small: true; tab-skip: true; label: "日時昇順"; selected: Backend.sort-asc; clicked => { Backend.sort(true); } }
-                    Btn { small: true; tab-skip: true; label: "日時降順"; selected: !Backend.sort-asc; clicked => { Backend.sort(false); } }
-                }
-            }
-            Rectangle { horizontal-stretch: 1; }
-            FieldLabel {
-                label: "カラーで絞り込み"; preferred-width: 4px * 3 + 36px * 4 + 16px * 4;
-                Rectangle {
-                    height: 36px;
-                    HorizontalLayout {
-                        alignment: start;
-                        spacing: 4px;
-                        for cc[i] in ["red", "yellow", "green"]: HorizontalLayout {
-                            spacing: 2px;
-                            ColorDot { width: 14px; value: cc; }
-                            VerticalLayout { alignment: center; Btn {
-                                small: true; tab-skip: true; width: 36px;
-                                label: i == 0 ? "赤" : i == 1 ? "黄" : "緑";
-                                selected: Backend.color-on(Backend.query, cc);
-                                clicked => { sb.text = Backend.color-toggle(Backend.query, cc); Backend.search(sb.text); }
-                            } }
-                        }
-                        HorizontalLayout {
-                            spacing: 2px;
-                            Rectangle { width: 14px; }   // 各色の印と同じ幅（ボタンの間隔をそろえる）
-                            VerticalLayout { alignment: center; Btn {
-                                small: true; tab-skip: true; width: 36px; label: "なし";
-                                selected: Backend.color-on(Backend.query, "none");
-                                clicked => { sb.text = Backend.color-toggle(Backend.query, "none"); Backend.search(sb.text); }
-                            } }
-                        }
-                    }
-                }
-            }
-            FieldLabel {
-                label: "検索"; preferred-width: Metrics.cw * 50 + 22px + 90px + 130px;
-                HorizontalLayout {
-                    spacing: 8px;
-                    sb := Field { preferred-width: Metrics.cw * 50 + 22px; accepted => { Backend.search(self.text); } }
-                    VerticalLayout {
-                        alignment: center;
-                        Text {
-                            text: Backend.query == "" ? "" : "検索結果 \{Backend.rows.length}件";
-                            font-size: 16px; color: Theme.text;
-                        }
-                    }
-                    VerticalLayout { alignment: center; Btn { small: true; tab-skip: true; label: "クリア"; clicked => { sb.text = ""; Backend.search(""); } } }
-                }
-            }
-        }
-        HeaderLine { off: lv.content-x; }
-        HorizontalLayout {
-          vertical-stretch: 1;
-          spacing: 4px;
-          lv := ListView {
-            horizontal-stretch: 1;
-            for x[i] in Backend.rows: RowLine {
-                r: x;
-                shade: Math.mod(i, 2) == 1;
-                selected: Backend.msel[i];
-                tooltip: true;
-                mod-clicked(ctrl, shift) => { root.sel = i; Backend.sel-click(i, ctrl, shift); list-fs.focus(); }
-                dbl => { Backend.edit-row(x.id); }
-                context(cx, cy) => { root.sel = i; if (!Backend.msel[i]) { Backend.sel-click(i, false, false); } list-fs.focus(); Backend.ctx-x = cx; Backend.ctx-y = cy; Backend.ctx-id = x.id; }
-                hovered(on) => {
-                    if (on) {
-                        root.tip-row = x;
-                        root.tip-id = x.id;
-                        root.tip-x = self.absolute-position.x - root.absolute-position.x + self.mx + 16px;
-                        root.tip-y = self.absolute-position.y - root.absolute-position.y + self.height + 2px;
-                        root.tip-on = true;
-                    } else if (root.tip-id == x.id) {
-                        root.tip-on = false;
-                    }
-                }
-            }
-          }
-          VScroll { view-h: lv.content-height; page-h: lv.height; pos <=> lv.content-y; }
-        }
-    }
-
-    if Backend.message != "": Text {
-        x: 0px; y: 140px; width: root.width;
-        text: Backend.message; font-size: 21px; color: Theme.text3; horizontal-alignment: center;
-    }
-
-    RowTip { on: root.tip-on; data: root.tip-row; px: root.tip-x; py: root.tip-y; box-w: root.width; box-h: root.height; }
-}
-
 // ---- 印刷プレビュー ------------------------------------------------------------------
 // ---- ヘルプ（FAQ・取扱説明書・ライセンス）-----------------------------------------------
 component HelpScreen inherits Rectangle {
@@ -1449,9 +1489,9 @@ export component MainWindow inherits Window {
     default-font-size: 21px;
     default-font-family: Metrics.ui-font;
     preferred-width: 1000px;
-    preferred-height: 650px;
+    preferred-height: 820px;
     min-width: 900px;
-    min-height: 600px;
+    min-height: 680px;
     background: Theme.bg;
     // 起動直後にフォーカスを確実に置く（F11/F12 などのキーを受けるため）
     Timer {
@@ -1476,7 +1516,7 @@ export component MainWindow inherits Window {
       capture-key-pressed(e) => {
         if (e.text == Key.F11) { Backend.goto(0); return EventResult.accept; }
         if (e.text == Key.F12) { Backend.goto(1); return EventResult.accept; }
-        if (((Backend.screen == 0 && !Backend.editing) || Backend.screen == 1) && e.modifiers.alt && (e.text == Key.LeftArrow || e.text == Key.RightArrow)) {
+        if (e.modifiers.alt && (e.text == Key.LeftArrow || e.text == Key.RightArrow)) {
             Backend.hscroll-dir = e.text == Key.LeftArrow ? -1 : 1;
             Backend.hscroll-tick += 1;
             return EventResult.accept;
@@ -1528,16 +1568,24 @@ export component MainWindow inherits Window {
             }
         }
         HorizontalLayout {
-            padding: 6px; padding-left: 12px; padding-right: 12px; spacing: 12px;
-            Text { text: Backend.file-name; font-size: 16px; color: Theme.text3; vertical-alignment: center; }
+            padding: 1px; padding-left: 12px; padding-right: 12px; spacing: 12px;
+            Text { text: Backend.file-name; font-size: 16px; color: Theme.text3; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
             Text { text: Backend.status; font-size: 16px; color: Theme.err; vertical-alignment: center; }
             Rectangle { horizontal-stretch: 1; }
-            Btn { label: "入力"; tab-skip: true; selected: Backend.screen == 0 && !Backend.editing; selected-bg: #6fcf7f; clicked => { Backend.goto(0); } }
-            Btn { label: "リスト"; tab-skip: true; selected: Backend.screen == 1; selected-bg: #6fcf7f; clicked => { Backend.goto(1); } }
-            Btn { label: "編集"; tab-skip: true; label-only: true; selected: Backend.screen == 0 && Backend.editing; selected-bg: #6fcf7f; }
+            // いまのモード：入力は青い背景に「入力」、編集は黄色の背景に「編集」
+            Rectangle {
+                width: 96px; min-height: 26px;
+                border-radius: 6px;
+                background: Backend.editing ? #ffe14d : #3b82f6;
+                Text {
+                    text: Backend.editing ? "編集" : "入力";
+                    font-size: 20px; font-weight: 700;
+                    color: Backend.editing ? #1a1a1a : #ffffff;
+                    horizontal-alignment: center; vertical-alignment: center;
+                }
+            }
         }
-        if Backend.screen == 0: InputScreen { vertical-stretch: 1; }
-        if Backend.screen == 1: ListScreen { vertical-stretch: 1; }
+        InputScreen { vertical-stretch: 1; }
     }
     }
 
@@ -1577,7 +1625,12 @@ export component MainWindow inherits Window {
                 (Backend.d-dark ? "☑ " : "□ ") + "ダークモード",
                 (Backend.d-clock ? "☑ " : "□ ") + "時計表示",
                 (Backend.d-sec ? "☑ " : "□ ") + "時計の秒表示",
-                (Backend.d-popup ? "☑ " : "□ ") + "ポップアップ表示"];
+                (Backend.d-popup ? "☑ " : "□ ") + "ポップアップ表示",
+                "",
+                (Backend.d-region != "" ? "● " : "○ ") + "地域情報ファイルの選択と使用…",
+                Backend.d-region-name == "" ? "　　（未選択）" : "　　" + Backend.d-region-name,   // ファイル名は2行目に出す
+                (Backend.d-region == "" ? "● " : "○ ") + "地域情報ファイルを使わない"];
+        tips: ["", "", "", "", "", "", "", "", "", "", "", Backend.d-region, ""];   // ファイル名にポインターが当たったら、フルパスを出す
         picked(i) => {
             if (i == 3) { root.open-menu = 3; }
             else { Backend.menu(2, i); }
@@ -1601,7 +1654,7 @@ export component MainWindow inherits Window {
     if Backend.ctx-id >= 0: MenuPanel {
         x: max(0px, min(Backend.ctx-x, parent.width - self.width));
         y: max(30px, min(Backend.ctx-y, parent.height - self.height));
-        items: ["編集", Backend.sel-count > 1 ? "削除（\{Backend.sel-count}件）" : "削除", "", "カラー：リセット", "カラー：赤", "カラー：黄", "カラー：緑"];
+        items: ["編集", Backend.sel-count > 1 ? "削除（\{Backend.sel-count}件）" : "削除", "", "マーク：リセット", "マーク：赤", "マーク：黄", "マーク：緑"];
         dis: [Backend.sel-count > 1, false, false, false, false, false, false];   // 複数行を選んでいるときは、編集はできない
         picked(i) => {
             if (i == 0) { Backend.edit-row(Backend.ctx-id); }
