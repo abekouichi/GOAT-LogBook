@@ -1112,10 +1112,20 @@ fn fetch(tpl: &str, call: &str, paren: bool, region_path: &str) -> Result<Found,
         if has_exact(&v, &target) { vec![&v] } else { vec![] }
     };
     let (mut locs, mut specs) = (vec![], vec![]);
-    for r in hits {
-        collect(r, "radioEuipmentLocation", &mut locs);
+    // 常置場所は、「移動しない局」と「移動する局」のそれぞれで、免許日が最新の1件を正とする。
+    // 古い免許が残っていても、種別ごとの最新の常置場所だけを出す（2種類あれば、同じ場所は1つにして、最大2か所。移動しない局が先）
+    let mut best: [Option<(String, &serde_json::Value)>; 2] = [None, None];   // [0]=移動しない局、[1]=移動する局
+    for r in &hits {
+        let (mut mv, mut dt) = (vec![], vec![]);
+        collect(r, "movementArea", &mut mv);
+        collect(r, "licenseDate", &mut dt);
+        let g = if mv.iter().any(|m| m.contains("移動しない")) { 0 } else { 1 };
+        let d = dt.into_iter().max().unwrap_or_default();
+        let better = match &best[g] { None => true, Some((bd, _)) => d > *bd };
+        if better { best[g] = Some((d, *r)); }
         collect(r, "radioSpec1", &mut specs);
     }
+    for b in best.iter().flatten() { collect(b.1, "radioEuipmentLocation", &mut locs); }
     let (locs, specs) = (dedup(locs), dedup(specs));
     if locs.is_empty() && specs.is_empty() {
         let nf = "Not found".to_string();
@@ -2038,6 +2048,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let ui = MainWindow::new()?;
     let mut cfg = Config::load();
     ui.global::<Metrics>().set_mono_font(mono_family(&cfg).into());
+    ui.global::<Metrics>().set_mono_scale(if cfg!(windows) { 1.0 } else { 1.1 });   // Linux の等幅フォント（Inconsolata）は、約10%大きく表示する
     // 一時的に1.5倍にして保存した列幅（cols_ver == 1）を元の大きさに戻す
     if cfg.cols_ver < 2 {
         if cfg.cols_ver == 1 && !cfg.cols.is_empty() {
@@ -2421,8 +2432,11 @@ fn main() -> Result<(), slint::PlatformError> {
       bk.on_open_region(move |text| {
           let ui = w.unwrap();
           if let Some(t) = last_open.get() { if t.elapsed() < std::time::Duration::from_millis(700) { return; } }
-          // 地域情報はURL（複数あるときは空白区切り）。最初のURLを開く
-          let url = text.split_whitespace().next().unwrap_or("").trim_matches(|c| c == '(' || c == ')').to_string();
+          // 地域情報はURL（複数あるときは空白区切り）。最初のURLを開く。
+          // 「/」つきのコールサインでは全体が（）で囲まれているので、その外側の（）だけを外す（URLの中の「_(横浜市)」の「)」は残す）
+          let t = text.trim();
+          let body = if t.starts_with('(') { let b = &t[1..]; b.strip_suffix(')').unwrap_or(b) } else { t };
+          let url = body.split_whitespace().next().unwrap_or("").to_string();
           if url.is_empty() { return; }
           match open_url(&url) {
               Ok(()) => { last_open.set(Some(std::time::Instant::now())); status(&ui, ""); }

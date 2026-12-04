@@ -199,7 +199,9 @@ export global Theme {
 }
 
 export global Metrics {
-    out property <length> cw: 12px;
+    // 等幅フォントの大きさの倍率（Windows: 1.0 / Linux: 1.1。Inconsolata が Consolas より小さく見えるため。起動時に main.rs が入れる）
+    in-out property <float> mono-scale: 1.0;
+    out property <length> cw: 12px;   // 欄の幅の基準。Linuxで文字を大きくしても、欄の幅は変えない
     out property <string> ui-font: "Noto Sans JP";   // 画面の標準フォント
     // コールサインの等幅フォント。起動時に main.rs が OS に合わせて入れる（Windows: Consolas / Linux: Inconsolata）
     in-out property <string> mono-font: "Consolas";
@@ -323,6 +325,7 @@ component Field inherits Rectangle {
             enabled: root.active && !root.display;
             read-only: root.locked;
             font-family: root.mono ? Metrics.mono-font : "";
+            font-size: root.mono ? 21px * Metrics.mono-scale : 21px;
             color: Theme.text;
             selection-background-color: Theme.sel-bg;
             selection-foreground-color: Theme.sel-fg;
@@ -678,7 +681,7 @@ component RowLine inherits Rectangle {
                 width: parent.width; height: parent.height;
                 text: root.cells[ci];
                 font-family: Cols.mono[ci] ? Metrics.mono-font : "";
-                font-size: Cols.mono[ci] ? 19.8px : 18px;   // 等幅フォントは1.1倍
+                font-size: Cols.mono[ci] ? 19.8px * Metrics.mono-scale : 18px;   // 等幅フォントは1.1倍
                 color: (ci == 20 && root.r.region != "" && root.r.region != "Not found") ? (Theme.dark ? #8ab4f8 : #1a56c4) : Theme.text;   // 地域情報はリンクの色
             }
             // 地域情報：クリックすると、既定のブラウザーでWebページを開く（Ctrl・Shiftつきのクリックは、行の選択だけ）
@@ -1556,14 +1559,14 @@ export component MainWindow inherits Window {
             Text {
                 x: 0px; y: 0px; width: parent.width; height: parent.height;
                 text: Backend.my-call == "" ? "GOAT LogBook" : "Radio Station  " + Backend.my-call + "　GOAT LogBook";
-                font-family: Metrics.mono-font; font-size: 20px;
+                font-family: Metrics.mono-font; font-size: 20px * Metrics.mono-scale;
                 color: Theme.text; horizontal-alignment: center; vertical-alignment: center;
             }
             Text {
                 visible: Backend.show-clock;
                 x: parent.width - 250px; y: 0px; width: 138px; height: parent.height;
                 text: Backend.clock-text;
-                font-family: Metrics.mono-font; font-size: 25.2px;
+                font-family: Metrics.mono-font; font-size: 25.2px * Metrics.mono-scale;
                 color: Theme.text; horizontal-alignment: right; vertical-alignment: center;
             }
         }
