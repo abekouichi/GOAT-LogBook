@@ -154,7 +154,7 @@ struct App {
     hist_asc: bool,
     list_asc: bool,
     query: String,
-    call_filter: bool,      // 「このコールだけ」：入力中のコールサインで、リストを絞り込む（入）
+    call_filter: bool,      // 「入力中コールサイン」：入力中のコールサインで、リストを絞り込む（入）
     call_applied: bool,     // いま、コールサインで絞り込んでいる
     saved_query: String,    // 絞り込む前の検索欄の文字（絞り込みを外すと戻す）
     doc: Option<Doc>,       // PDF出力画面のデータ
@@ -316,13 +316,15 @@ fn refresh_hist(ui: &MainWindow, s: &App) {
     ui.global::<Backend>().set_history(to_model(rows));
 }
 
-/// 「このコールだけ」：入力中のコールサインで、リストを絞り込む（編集中は絞り込まない）
+/// 「入力中コールサイン」：入力中のコールサインで、リストを絞り込む（編集中は絞り込まない）
 fn call_filter_apply(ui: &MainWindow, s: &mut App, call: &str) {
     if !s.call_filter || s.editing.is_some() { return; }
     let b = base(call);
     if b.is_empty() { return; }
     if !s.call_applied { s.saved_query = s.query.clone(); s.call_applied = true; }
-    s.query = b;
+    // 先に入力されていた検索語は、そのまま残して、コールサインを加える（AND）
+    let base = s.saved_query.trim();
+    s.query = if base.is_empty() { b } else { format!("{base} {b}") };
     ui.global::<Backend>().set_query(s.query.as_str().into());
     refresh_list(ui, s);
 }
@@ -344,7 +346,11 @@ fn reset_form(ui: &MainWindow, keep_date: bool) {
     f.set_date(if keep_date && !d.is_empty() { d } else { ui.global::<Backend>().invoke_now(0) });
 }
 
-fn status(ui: &MainWindow, msg: &str) { ui.global::<Backend>().set_status(msg.into()); }
+fn status(ui: &MainWindow, msg: &str) {
+    let bk = ui.global::<Backend>();
+    bk.set_status(msg.into());
+    bk.set_status_tick(bk.get_status_tick().wrapping_add(1));   // 同じ文でも、消えるまでの時間を数え直す
+}
 
 /// 入力中の内容があるか（自動入力される日付・時刻・周波数・モード・出力は除く。RSTは、自動で入る開始値のままなら除く）
 fn has_input(ui: &MainWindow, last: &[String; 5]) -> bool {
@@ -2135,11 +2141,11 @@ fn main() -> Result<(), slint::PlatformError> {
           }
       }); }
 
-    // F11：入力欄（日付）へ ／ F12：リストへ（入力・リスト・編集は、1つの画面に同居している）
+    // F11：リストへ（日時昇順は最後の行、日時降順は最初の行） ／ F12：入力欄（日付）へ（入力・リスト・編集は、1つの画面に同居している）
     { let w = ui.as_weak();
       bk.on_goto(move |n| {
           let ui = w.unwrap(); let bk = ui.global::<Backend>();
-          if n == 1 { bk.set_list_tick(bk.get_list_tick() + 1); } else { bump_focus(&ui); }
+          if n == 0 { bk.set_list_tick(bk.get_list_tick() + 1); } else { bump_focus(&ui); }
           status(&ui, "");
       }); }
 
@@ -2456,7 +2462,7 @@ fn main() -> Result<(), slint::PlatformError> {
           if s.cfg.use_api { start_lookup(&ui, s.cfg.api_url.clone(), call, s.cfg.region_file.clone()); }
       }); }
 
-    // 「このコールだけ」ボタン：入にすると、入力中のコールサインで絞り込み、以後は確定のたびに絞り込む。切ると元の検索語に戻る
+    // 「入力中コールサイン」ボタン：入にすると、入力中のコールサインで絞り込み、以後は確定のたびに絞り込む。切ると元の検索語に戻る
     { let (w, a) = (ui.as_weak(), app.clone());
       bk.on_call_filter_toggle(move || {
           let ui = w.unwrap(); let mut s = a.borrow_mut();
@@ -2492,6 +2498,7 @@ fn main() -> Result<(), slint::PlatformError> {
           refresh_hist(&ui, &s);
           call_filter_release(&ui, &mut s);
           refresh_list(&ui, &s);
+          { let bk = ui.global::<Backend>(); bk.set_list_end_tick(bk.get_list_end_tick() + 1); }   // 保存した記録が見えるよう、リストを端（昇順は最後・降順は最初）へ
           status(&ui, "保存しました");
           bump_focus(&ui);
       }); }

@@ -58,9 +58,11 @@ export global Form {
 
 export global Backend {
     in-out property <int> screen: 0;          // （使っていない。入力・リスト・編集は1つの画面）
-    in-out property <bool> call-filter: true;   // 「このコールだけ」（入力中のコールサインでリストを絞り込む）
+    in-out property <bool> call-filter: true;   // 「入力中コールサイン」（入力中のコールサインでリストを絞り込む）
     callback call-filter-toggle();
-    in-out property <int> list-tick: 0;       // F12：リストへフォーカス
+    in-out property <int> list-tick: 0;
+    in-out property <int> list-end-tick: 0;   // 保存したあと、リストを端へ動かす
+    in-out property <int> status-tick: 0;     // メッセージを出すたびに増える（一定時間で消すため）       // F12：リストへフォーカス
     in-out property <bool> editing: false;
     in-out property <bool> use-api: true;
     in-out property <string> status;
@@ -412,6 +414,8 @@ component Btn inherits Rectangle {
     in property <color> selected-bg: #a8cdf5;
     in property <bool> small: false;
     in property <float> k: 1.0;              // 大きさの倍率
+    in property <float> fk: 1.0;             // 文字だけの倍率（ボタンの高さは変えない）
+    in property <length> pad: 32px;          // 文字の左右の余白の合計
     in property <bool> selected: false;
     in property <bool> label-only: false;   // ラベル（押せない・フォーカスされない）
     in property <bool> hover-color: false;  // マウスが乗った時点でフォーカス色にする
@@ -426,7 +430,7 @@ component Btn inherits Rectangle {
     changed focus-tick => { fs.focus(); }
     property <bool> lit: fs.has-focus || (root.hover-color && ta.has-hover);
     height: (root.small ? 28px : 33.6px) * root.k;
-    width: t.preferred-width + 32px * root.k;
+    width: t.preferred-width + root.pad * root.k;
     border-radius: 3px;
     background: root.lit ? root.focus-bg : root.selected ? root.selected-bg : Theme.btn;
     fs := FocusScope {
@@ -446,7 +450,7 @@ component Btn inherits Rectangle {
             return EventResult.reject;
         }
     }
-    t := Text { text: root.label; font-size: (root.small ? 17px : 20.4px) * root.k; color: root.lit ? root.focus-fg : root.selected ? #222222 : Theme.btn-text; }
+    t := Text { text: root.label; font-size: (root.small ? 17px : 20.4px) * root.k * root.fk; color: root.lit ? root.focus-fg : root.selected ? #222222 : Theme.btn-text; }
     ta := TouchArea { enabled: !root.label-only; clicked => { fs.focus(); root.clicked(); } }
 }
 
@@ -618,17 +622,34 @@ component ColorDot inherits Rectangle {
 }
 
 // 色の選択（入力・編集の終了時刻の右）。クリックで選ぶ。選んでいる色は枠が太い
+// マークのボタン（絞り込み・入力・編集で共通）：選んでいないときは灰色の背景に色の漢字、選んだときはその色の背景
+component MarkBtn inherits Rectangle {
+    in property <string> label;
+    in property <string> value;   // red / yellow / green / none
+    in property <bool> selected: false;
+    in property <length> fsz: 17px;
+    callback clicked();
+    width: 36px; height: 28px;
+    border-radius: 3px;
+    background: root.selected ? (root.value == "red" ? #e05252 : root.value == "yellow" ? #e8c63a : root.value == "green" ? #4caf62 : #a8cdf5) : Theme.btn;
+    Text {
+        text: root.label; font-size: root.fsz;
+        horizontal-alignment: center; vertical-alignment: center;
+        color: root.selected ? ((root.value == "yellow" || root.value == "none") ? #222222 : #ffffff)
+             : (root.value == "red" ? #d03a3a : root.value == "yellow" ? #b58900 : root.value == "green" ? #2e9a4a : Theme.btn-text);
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
 component ColorPick inherits HorizontalLayout {
     spacing: 6px;
     alignment: start;
-    for v[i] in ["", "red", "yellow", "green"]: Rectangle {
-        width: 34px; height: 34px;
-        border-radius: 4px;
-        background: v == "red" ? #e05252 : v == "yellow" ? #e8c63a : v == "green" ? #4caf62 : Theme.bg;
-        border-width: Form.color == v ? 3px : 1px;
-        border-color: Form.color == v ? Theme.text : Theme.pop-border;
-        if v == "": Text { text: "なし"; font-size: 12px; color: Theme.text2; horizontal-alignment: center; vertical-alignment: center; }
-        TouchArea { clicked => { Form.color = v; } }
+    for v[i] in ["", "red", "yellow", "green"]: MarkBtn {
+        width: 34px; height: 34px; fsz: 16px;
+        value: v == "" ? "none" : v;
+        label: i == 0 ? "なし" : i == 1 ? "赤" : i == 2 ? "黄" : "緑";
+        selected: Form.color == v;
+        clicked => { Form.color = v; }
     }
 }
 
@@ -844,13 +865,19 @@ component ListScreen inherits Rectangle {
     property <string> q: Backend.query;
     min-height: 200px;
     property <int> ltick: Backend.list-tick;
-    changed ltick => { list-fs.focus(); }
+    changed ltick => { list-fs.focus(); root.go-end(); }
+    property <int> etick: Backend.list-end-tick;
+    changed etick => { lv.content-y = Backend.sort-asc ? Math.min(0px, lv.height - Backend.rows.length * 34px) : 0px; }
+    function go-end() {
+        let n = Backend.rows.length;
+        if (n > 0) { root.select(Backend.sort-asc ? n - 1 : 0); }
+    }
     property <int> ht: Backend.hscroll-tick;
     changed ht => { root.hscroll(Backend.hscroll-dir); }
     changed asc => { root.sel = -1; }
-    changed q => { root.sel = -1; sb.text = root.q; lv.content-y = 0px; }
+    changed q => { root.sel = -1; sb.text = root.q; lv.content-y = 0px; root.tip-on = false; root.tip-id = -1; }
     property <int> nrows: Backend.rows.length;
-    changed nrows => { lv.content-y = Math.min(0px, Math.max(lv.content-y, lv.height - Backend.rows.length * 34px)); }
+    changed nrows => { root.tip-on = false; root.tip-id = -1; lv.content-y = Math.min(0px, Math.max(lv.content-y, lv.height - Backend.rows.length * 34px)); }
 
     function hscroll(d: int) {
         lv.content-x = max(min(0px, lv.content-x - d * 80px), min(0px, lv.visible-width - lv.content-width));
@@ -903,35 +930,26 @@ component ListScreen inherits Rectangle {
                     Text { text: Backend.query == "" ? "\{Backend.total-count}件" : "\{Backend.rows.length}件 / 全\{Backend.total-count}件"; font-size: 20px; color: Theme.text; vertical-alignment: center; overflow: elide; min-width: 40px; }
                     Btn { small: true; tab-skip: true; label: "日時昇順"; selected: Backend.sort-asc; clicked => { Backend.sort(true); } }
                     Btn { small: true; tab-skip: true; label: "日時降順"; selected: !Backend.sort-asc; clicked => { Backend.sort(false); } }
-                    Btn { small: true; tab-skip: true; label: "このコールだけ"; selected: Backend.call-filter; clicked => { Backend.call-filter-toggle(); } }
+                    Rectangle { width: 7px; }   // 日時降順との間隔を、15px広げる（レイアウトの間隔8pxと合わせて）
+                    Btn { small: true; tab-skip: true; label: "入力中コールサイン"; pad: 16px; selected: Backend.call-filter; clicked => { Backend.call-filter-toggle(); } }
                 }
             }
             Rectangle { horizontal-stretch: 1; }
             FieldLabel {
-                label: "マークで絞り込み"; preferred-width: 4px * 3 + 36px * 4 + 16px * 4; min-width: 240px; horizontal-stretch: 0;
+                label: "マークで絞り込み"; preferred-width: 4px * 3 + 36px * 4; min-width: 170px; horizontal-stretch: 0;
                 Rectangle {
                     height: 36px;
                     HorizontalLayout {
                         alignment: start;
                         spacing: 4px;
-                        for cc[i] in ["red", "yellow", "green"]: HorizontalLayout {
-                            spacing: 2px;
-                            ColorDot { width: 14px; value: cc; }
-                            VerticalLayout { alignment: center; Btn {
-                                small: true; tab-skip: true; width: 36px;
-                                label: i == 0 ? "赤" : i == 1 ? "黄" : "緑";
+                        for cc[i] in ["none", "red", "yellow", "green"]: VerticalLayout {
+                            alignment: center;
+                            MarkBtn {
+                                value: cc;
+                                label: i == 0 ? "なし" : i == 1 ? "赤" : i == 2 ? "黄" : "緑";
                                 selected: Backend.color-on(Backend.query, cc);
                                 clicked => { sb.text = Backend.color-toggle(Backend.query, cc); Backend.search(sb.text); }
-                            } }
-                        }
-                        HorizontalLayout {
-                            spacing: 2px;
-                            Rectangle { width: 14px; }   // 各色の印と同じ幅（ボタンの間隔をそろえる）
-                            VerticalLayout { alignment: center; Btn {
-                                small: true; tab-skip: true; width: 36px; label: "なし";
-                                selected: Backend.color-on(Backend.query, "none");
-                                clicked => { sb.text = Backend.color-toggle(Backend.query, "none"); Backend.search(sb.text); }
-                            } }
+                            }
                         }
                     }
                 }
@@ -940,7 +958,7 @@ component ListScreen inherits Rectangle {
                 label: "検索"; preferred-width: Metrics.cw * 48 + 22px + 8px + 70px; min-width: Metrics.cw * 48 + 22px + 8px + 70px; horizontal-stretch: 0;
                 HorizontalLayout {
                     spacing: 8px;
-                    sb := Field { preferred-width: Metrics.cw * 48 + 22px; min-width: Metrics.cw * 48 + 22px; horizontal-stretch: 0; accepted => { Backend.search(self.text); } }
+                    sb := Field { mono: true; preferred-width: Metrics.cw * 48 + 22px; min-width: Metrics.cw * 48 + 22px; horizontal-stretch: 0; accepted => { Backend.search(self.text); } }
                     VerticalLayout { alignment: center; Btn { small: true; tab-skip: true; label: "クリア"; clicked => { sb.text = ""; Backend.search(""); } } }
                 }
             }
@@ -1270,7 +1288,7 @@ component InputScreen inherits Rectangle {
         }
 
         // リスト（入力・編集のどちらのときも出したまま。行のダブルクリックで編集に入る）
-        Rectangle { height: 7px; }
+        Rectangle { height: 22px; }
         ListScreen { vertical-stretch: 1; }
     }
 }
@@ -1491,6 +1509,14 @@ export component MainWindow inherits Window {
     icon: @image-url("../assets/Icon.png");
     default-font-size: 21px;
     default-font-family: Metrics.ui-font;
+    // 「保存しました」などのメッセージは、数秒で消す
+    property <int> stick: Backend.status-tick;
+    changed stick => { st-timer.running = false; st-timer.running = Backend.status != ""; }
+    st-timer := Timer {
+        interval: 7s;
+        running: false;
+        triggered => { self.running = false; Backend.status = ""; }
+    }
     preferred-width: 1000px;
     preferred-height: 820px;
     min-width: 900px;
